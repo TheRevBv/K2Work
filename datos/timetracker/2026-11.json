@@ -1,0 +1,110 @@
+[
+ {
+  "fecha": "2026-11-23",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se prepara prueba en dev del correo de servicio autorizado (BUG-0FCE5E2C) y su matriz QA / Se unifican las colecciones Bruno de autorelevo y se configura la llave de API AVASA / Se analiza en BD la activacion del volante de admision para motivo perdida parcial / Se corrige la liga publica de carga para permitir recargar documentos rechazados y se analiza contra el PRD el correo de rechazo reportado por QA / Se genera patch para VDI y se documenta el hallazgo"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-11-24",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se implementa notificacion al asegurado y cierre del folio cuando el servicio no es autorizado / Se envia correo de servicio autorizado tambien al autorizar desde el admin / Se impide saltar pasos del folio en el admin y en el API / Se muestra el motivo del folio no autorizado en el micrositio y se permite una nueva solicitud"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-11-25",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se agrega enum EstatusServicio para el manejo de estatus del servicio / Se distingue consulta de estatus y nueva solicitud tras el OTP en el micrositio / Se mejora el manejo de errores y el mapeo de estatus de documentos del servicio k2-api / Se sincroniza el micrositio con dev de la VDI y se corrige configuracion de ambiente"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-11-26",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se alinea el apiserver con la version desplegada en dev y se integra en la rama CDSEBAU-57 / Se agregan estado y municipio de entrega a la boleta y se permiten distintos al de la poliza / Se corrige el tope de dias cuando el folio se crea sin dias y no se envian dias de seguimiento / Se corrige el ID de pais Mexico en autorelevo"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-11-27",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se corrige BUG-EA10EF70 con selector de estado y municipio de entrega con busqueda (cbSelectChoice) / Se corrige BUG-56B60FEE guardando el estado y municipio de entrega al crear el folio / Se muestra el nombre del motivo en la lista y detalle del admin / Se generan patches para VDI y se documentan los hallazgos"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-11-30",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se corrige BUG-F513770E para exigir fecha de fin posterior a la de inicio en seleccion de vehiculo / Se generan y regeneran patches del BUG-F513770E sobre la version de la VDI / Se analiza el manejo de fechas y conteo de dias entre micrositio y K2"
+   }
+  ]
+ }
+]
