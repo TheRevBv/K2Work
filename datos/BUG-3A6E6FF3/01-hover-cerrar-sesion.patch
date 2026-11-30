@@ -1,0 +1,13 @@
+diff --git a/autorelevo/src/styles.scss b/autorelevo/src/styles.scss
+index c4e1e8c..4469d05 100644
+--- a/autorelevo/src/styles.scss
++++ b/autorelevo/src/styles.scss
+@@ -369,7 +369,7 @@ a:hover { text-decoration: underline; }
+   color: var(--c-muted);
+   border-color: transparent;
+   padding-inline-start: 0;
+-  &:hover:not(:disabled):not([disabled]) { color: var(--c-text); }
++  &:hover:not(:disabled):not([disabled]) { background: transparent; color: var(--c-text); }
+ }
+ 
+ /* Utility: invert ghost button on hover for back/cancel actions in light panels */
