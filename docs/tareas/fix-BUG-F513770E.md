@@ -15,3 +15,6 @@ Micrositio Autorelevo, paso 4 (Selección de vehículo). Rama `fix/BUG-F513770E`
 1. `01-fix-fecha-fin.patch`: solo el fix.
 2. `02-mejoras-signals-fechas.patch`: `fechaInicio`, `fechaFin` y `hora` pasan a signals con `computed()`; nuevo `core/utils/fechas.ts` (`formatLocalDate`, `addDays`, `diasInclusivos`) con spec; mensajes en las constantes `MSG_FIN_POSTERIOR` y `MSG_MAX_DIAS`.
 No se separó el template a `.html`/`.scss`: los 24 componentes del micrositio usan template inline.
+
+### Regenerado contra la VDI (2026-11-30)
+La VDI (rama `CDSEBAU-39-fix-BUG-F513770E`, ya con el 01) trae `horaMinimaMismoDiaInvalida`, que no está en origin/dev. El 02 se regeneró sobre esa versión: la validación de hora lee los signals y sigue como función (depende de la hora actual), y `formatLocalTime` se movió a `core/utils/fechas.ts`.

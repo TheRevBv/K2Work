@@ -1,14 +1,18 @@
 diff --git a/autorelevo/src/app/core/utils/fechas.spec.ts b/autorelevo/src/app/core/utils/fechas.spec.ts
 new file mode 100644
-index 0000000..2a68c3d
+index 0000000..ad2b29a
 --- /dev/null
 +++ b/autorelevo/src/app/core/utils/fechas.spec.ts
-@@ -0,0 +1,17 @@
-+import { addDays, diasInclusivos, formatLocalDate } from './fechas';
+@@ -0,0 +1,21 @@
++import { addDays, diasInclusivos, formatLocalDate, formatLocalTime } from './fechas';
 +
 +describe('fechas', () => {
 +  it('formatea en YYYY-MM-DD con ceros', () => {
 +    expect(formatLocalDate(new Date(2026, 0, 5))).toBe('2026-01-05');
++  });
++
++  it('formatea la hora en HH:mm con ceros', () => {
++    expect(formatLocalTime(new Date(2026, 0, 5, 7, 3))).toBe('07:03');
 +  });
 +
 +  it('suma días cruzando mes y año', () => {
@@ -23,10 +27,10 @@ index 0000000..2a68c3d
 +});
 diff --git a/autorelevo/src/app/core/utils/fechas.ts b/autorelevo/src/app/core/utils/fechas.ts
 new file mode 100644
-index 0000000..0b2bf69
+index 0000000..cda6b44
 --- /dev/null
 +++ b/autorelevo/src/app/core/utils/fechas.ts
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,31 @@
 +const MS_POR_DIA = 86_400_000;
 +
 +const aFechaLocal = (iso: string): Date => new Date(`${iso}T00:00:00`);
@@ -37,6 +41,13 @@ index 0000000..0b2bf69
 +  const month = String(date.getMonth() + 1).padStart(2, '0');
 +  const day = String(date.getDate()).padStart(2, '0');
 +  return `${year}-${month}-${day}`;
++}
++
++/** Hora local en formato `HH:mm` (el que usa `<input type="time">`). */
++export function formatLocalTime(date: Date): string {
++  const hours = String(date.getHours()).padStart(2, '0');
++  const minutes = String(date.getMinutes()).padStart(2, '0');
++  return `${hours}:${minutes}`;
 +}
 +
 +/** Suma `dias` a una fecha `YYYY-MM-DD` y la regresa en el mismo formato. */
@@ -52,14 +63,14 @@ index 0000000..0b2bf69
 +  return Math.max(1, diff + 1);
 +}
 diff --git a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
-index 8ef7d5d..f89117c 100644
+index 5c52e0a..8402263 100644
 --- a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
 +++ b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
 @@ -12,6 +12,7 @@ import { CbInputDirective } from '@chubb/ui-components/cb-input';
  import { Step } from '../../../shared/components/stepper/stepper.component';
  import { Boleta, AvAsaReservationRequest, PlanAutoRelevo, Vehiculo } from '../../../core/models';
  import { environment } from '../../../../environments/environment';
-+import { addDays, diasInclusivos, formatLocalDate } from '../../../core/utils/fechas';
++import { addDays, diasInclusivos, formatLocalDate, formatLocalTime } from '../../../core/utils/fechas';
  
  const SIDEBAR_STEPS: Step[] = [
    { label: 'Solicitud recibida', status: 'done' },
@@ -85,16 +96,16 @@ index 8ef7d5d..f89117c 100644
                <input
                  id="fechaFin"
                  type="date"
-@@ -173,7 +172,7 @@ const MAX_RESERVATION_DAYS = 20;
+@@ -175,7 +174,7 @@ const MAX_RESERVATION_DAYS = 20;
              type="button"
              cbButton
              [variant]="'primary'"
--            [disabled]="!vehiculoSeleccionado() || !fechaInicio || !fechaFin || rangoFechasInvalido() || rangoDiasExcedido() || submitting()"
-+            [disabled]="!vehiculoSeleccionado() || !fechaInicio() || !fechaFin() || rangoFechasInvalido() || rangoDiasExcedido() || submitting()"
+-            [disabled]="!vehiculoSeleccionado() || !fechaInicio || !fechaFin || rangoFechasInvalido() || rangoDiasExcedido() || horaMinimaMismoDiaInvalida() || submitting()"
++            [disabled]="!vehiculoSeleccionado() || !fechaInicio() || !fechaFin() || rangoFechasInvalido() || rangoDiasExcedido() || horaMinimaMismoDiaInvalida() || submitting()"
              (click)="continuar()"
            >
              {{ submitting() ? 'Guardando...' : 'Confirmar selección' }}
-@@ -299,10 +298,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -301,10 +300,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
    protected apiError = signal('');
    protected vehiculoSeleccionado = this.solicitudSvc.vehiculo;
  
@@ -109,7 +120,7 @@ index 8ef7d5d..f89117c 100644
    protected busquedaRealizada = signal(false);
  
    protected dashCircumference = 2 * Math.PI * 18;
-@@ -330,42 +329,27 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -332,43 +331,29 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
      return [sess?.apellidoPaterno, sess?.apellidoMaterno].filter(Boolean).join(' ') || '—';
    });
  
@@ -157,18 +168,76 @@ index 8ef7d5d..f89117c 100644
 -  }
 +  protected minFechaFin = computed(() => addDays(this.fechaInicio() || this.today, 1));
  
--  private getDiasReservacion(fechaInicio: string, fechaFin: string): number {
--    const pickupDate = new Date(`${fechaInicio}T00:00:00`);
--    const returnDate = new Date(`${fechaFin}T00:00:00`);
--    return Math.max(1, Math.floor((returnDate.getTime() - pickupDate.getTime()) / 86400000) + 1);
+-  private formatLocalTime(date: Date): string {
+-    const hours = String(date.getHours()).padStart(2, '0');
+-    const minutes = String(date.getMinutes()).padStart(2, '0');
+-    return `${hours}:${minutes}`;
 -  }
 +  protected maxFechaFin = computed(() =>
 +    addDays(this.fechaInicio() || this.today, MAX_RESERVATION_DAYS - 1)
 +  );
  
++  // Funciones y no computed(): dependen de la hora actual, que no es un signal.
+   private getMinDateTimeMismoDia(): Date {
+     const min = new Date();
+     min.setHours(min.getHours() + 2, min.getMinutes(), 0, 0);
+@@ -376,11 +361,11 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+   }
+ 
+   private mismoDiaSinHorariosDisponibles(): boolean {
+-    return this.formatLocalDate(this.getMinDateTimeMismoDia()) !== this.today;
++    return formatLocalDate(this.getMinDateTimeMismoDia()) !== this.today;
+   }
+ 
+   protected minHoraRecoleccion = (): string => {
+-    if (this.fechaInicio !== this.today) {
++    if (this.fechaInicio() !== this.today) {
+       return '00:00';
+     }
+ 
+@@ -388,11 +373,13 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+       return '23:59';
+     }
+ 
+-    return this.formatLocalTime(this.getMinDateTimeMismoDia());
++    return formatLocalTime(this.getMinDateTimeMismoDia());
+   };
+ 
+   protected horaMinimaMismoDiaInvalida = (): boolean => {
+-    if (!this.fechaInicio || !this.hora || this.fechaInicio !== this.today) {
++    const fechaInicio = this.fechaInicio();
++    const hora = this.hora();
++    if (!fechaInicio || !hora || fechaInicio !== this.today) {
+       return false;
+     }
+ 
+@@ -400,7 +387,7 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+       return true;
+     }
+ 
+-    const fechaHoraSeleccionada = new Date(`${this.fechaInicio}T${this.hora}:00`);
++    const fechaHoraSeleccionada = new Date(`${fechaInicio}T${hora}:00`);
+     return fechaHoraSeleccionada.getTime() < this.getMinDateTimeMismoDia().getTime();
+   };
+ 
+@@ -413,15 +400,9 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+       return 'Para hoy ya no hay horarios disponibles con 2 horas de anticipación. Selecciona mañana o una fecha posterior.';
+     }
+ 
+-    return `Si reservas para hoy, la hora mínima es ${this.formatLocalTime(this.getMinDateTimeMismoDia())}.`;
++    return `Si reservas para hoy, la hora mínima es ${formatLocalTime(this.getMinDateTimeMismoDia())}.`;
+   };
+ 
+-  private getDiasReservacion(fechaInicio: string, fechaFin: string): number {
+-    const pickupDate = new Date(`${fechaInicio}T00:00:00`);
+-    const returnDate = new Date(`${fechaFin}T00:00:00`);
+-    return Math.max(1, Math.floor((returnDate.getTime() - pickupDate.getTime()) / 86400000) + 1);
+-  }
+-
    private getPlanPriorityCategories(): string[][] {
      const plan = this.session()?.planAutoRelevo;
-@@ -429,18 +413,18 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+     return plan ? CATEGORY_PRIORITY_BY_PLAN[plan] : [];
+@@ -484,18 +465,18 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
    }
  
    protected consultarVehiculos(): void {
@@ -191,7 +260,7 @@ index 8ef7d5d..f89117c 100644
        return;
      }
  
-@@ -455,7 +439,7 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -515,7 +496,7 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
      this.apiError.set('');
      this.busquedaRealizada.set(true);
      this.loading.set(true);
@@ -200,7 +269,7 @@ index 8ef7d5d..f89117c 100644
        next: (list) => {
          const vehiculosFiltrados = this.filtrarVehiculosPorPlan(list);
          const seleccionActual = this.vehiculoSeleccionado();
-@@ -480,16 +464,16 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -540,16 +521,16 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
      const folio    = this.solicitudSvc.folio();
      const vehiculo = this.vehiculoSeleccionado();
      const sucursal = this.solicitudSvc.state().sucursal;
@@ -220,7 +289,7 @@ index 8ef7d5d..f89117c 100644
        return;
      }
  
-@@ -517,10 +501,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -583,10 +564,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
        returnLocationFallback !== returnLocationPrimary;
  
      const reqBase: Omit<AvAsaReservationRequest, 'pickLocation' | 'returnLocation'> = {
@@ -235,7 +304,7 @@ index 8ef7d5d..f89117c 100644
        rateId: vehiculo.id,
        firstName: asegurado.nombres || 'Asegurado',
        lastName: [asegurado.primerApellido, asegurado.segundoApellido].filter(Boolean).join(' '),
-@@ -546,10 +530,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -612,10 +593,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
            asegurado,
            vehiculo,
            sucursal,
@@ -250,7 +319,7 @@ index 8ef7d5d..f89117c 100644
            diasAsignados,
            motivo:          this.solicitudSvc.motivo() ?? 'averia_mecanica',
          };
-@@ -569,10 +553,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -635,10 +616,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
          const payload: K2ReservacionPayload = {
            boleta_informativa: {
              numero_reservacion: res.reservationNumber,
@@ -265,7 +334,7 @@ index 8ef7d5d..f89117c 100644
            },
            asegurado: {
              nombres: asegurado.nombres,
-@@ -640,10 +624,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -706,10 +687,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
                  asegurado,
                  vehiculo,
                  sucursal,
@@ -280,7 +349,7 @@ index 8ef7d5d..f89117c 100644
                  diasAsignados,
                  motivo:          this.solicitudSvc.motivo() ?? 'averia_mecanica',
                };
-@@ -663,10 +647,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+@@ -729,10 +710,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
                const payload: K2ReservacionPayload = {
                  boleta_informativa: {
                    numero_reservacion: res.reservationNumber,
