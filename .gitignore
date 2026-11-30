@@ -4,3 +4,4 @@
 *.log
 .claude/settings.local.json.bak
 .superpowers/
+datos/timetracker/*.json
