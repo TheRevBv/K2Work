@@ -1,0 +1,61 @@
+diff --git a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+index 54acc22..8ef7d5d 100644
+--- a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
++++ b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+@@ -86,14 +86,14 @@ const MAX_RESERVATION_DAYS = 20;
+               [errorState]="rangoFechasInvalido() || rangoDiasExcedido()"
+               [errorMessage]="
+                 rangoFechasInvalido()
+-                  ? 'La fecha de fin no puede ser menor que la fecha de inicio.'
++                  ? 'La fecha de fin debe ser posterior a la fecha de inicio.'
+                   : (rangoDiasExcedido() ? 'La reservación no puede exceder 20 días.' : null)
+               ">
+               <input
+                 id="fechaFin"
+                 type="date"
+                 [(ngModel)]="fechaFin"
+-                [min]="fechaInicio || today"
++                [min]="minFechaFin()"
+                 [max]="maxFechaFin()"
+                 name="fechaFin"
+               />
+@@ -330,17 +330,22 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+     return [sess?.apellidoPaterno, sess?.apellidoMaterno].filter(Boolean).join(' ') || '—';
+   });
+ 
+-  protected rangoFechasInvalido = computed(() =>
+-    !!this.fechaInicio && !!this.fechaFin && this.fechaFin < this.fechaInicio
+-  );
++  protected rangoFechasInvalido = (): boolean =>
++    !!this.fechaInicio && !!this.fechaFin && this.fechaFin <= this.fechaInicio;
+ 
+-  protected rangoDiasExcedido = computed(() => {
+-    if (!this.fechaInicio || !this.fechaFin || this.fechaFin < this.fechaInicio) {
++  protected rangoDiasExcedido = (): boolean => {
++    if (!this.fechaInicio || !this.fechaFin || this.fechaFin <= this.fechaInicio) {
+       return false;
+     }
+ 
+     return this.getDiasReservacion(this.fechaInicio, this.fechaFin) > MAX_RESERVATION_DAYS;
+-  });
++  };
++
++  protected minFechaFin = (): string => {
++    const base = new Date(`${this.fechaInicio || this.today}T00:00:00`);
++    base.setDate(base.getDate() + 1);
++    return this.formatLocalDate(base);
++  };
+ 
+   protected maxFechaFin = (): string => {
+     const fechaBase = this.fechaInicio || this.today;
+@@ -429,8 +434,8 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+       return;
+     }
+ 
+-    if (this.fechaFin < this.fechaInicio) {
+-      this.apiError.set('La fecha de fin no puede ser menor que la fecha de inicio.');
++    if (this.fechaFin <= this.fechaInicio) {
++      this.apiError.set('La fecha de fin debe ser posterior a la fecha de inicio.');
+       return;
+     }
+ 
