@@ -1,0 +1,107 @@
+From 512fa90d502e38fdd41170192496506fa7ad0d75 Mon Sep 17 00:00:00 2001
+From: JoshMorinDev <joshua.morinsalazar@chubb.com>
+Date: Tue, 1 Dec 2026 17:36:38 -0600
+Subject: [PATCH] =?UTF-8?q?fix(autorelevo):=20BUG-5678C0B1=20reservaci?=
+ =?UTF-8?q?=C3=B3n=20AVASA=20usa=20el=20contacto=20capturado?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../src/app/core/services/auth.service.ts     | 20 +++++++++++++++----
+ .../captura-info/captura-info.component.ts    | 14 ++++++++++++-
+ .../seleccion-vehiculo.component.ts           |  4 ++--
+ 3 files changed, 31 insertions(+), 7 deletions(-)
+
+diff --git a/autorelevo/src/app/core/services/auth.service.ts b/autorelevo/src/app/core/services/auth.service.ts
+index 0d06f51..c0700d9 100644
+--- a/autorelevo/src/app/core/services/auth.service.ts
++++ b/autorelevo/src/app/core/services/auth.service.ts
+@@ -61,6 +61,20 @@ export class AuthService {
+     }
+   }
+ 
++  /** Actualiza los datos de contacto de la sesión activa. */
++  actualizarContacto(datos: Partial<Pick<AuthSession,
++    'telefono' | 'email' | 'primerNombre' | 'segundoNombre' | 'apellidoPaterno' |
++    'apellidoMaterno' | 'estado' | 'municipio' | 'codigoPostal'
++  >>): void {
++    const s = this._session();
++    if (s) this.guardarSesion({ ...s, ...datos });
++  }
++
++  private guardarSesion(s: AuthSession): void {
++    this._session.set(s);
++    sessionStorage.setItem('ar_session', JSON.stringify(s));
++  }
++
+   /** Paso 1: valida póliza contra Chubb Policy API y envía OTP por SMS */
+   login(credentials: LoginCredentials) {
+     const datos: LoginCredentials = {
+@@ -109,8 +123,7 @@ export class AuthService {
+             estado:          res.estado          ?? '',
+             codigoPostal:    res.codigoPostal    ?? '',
+           };
+-          this._session.set(partial);
+-          sessionStorage.setItem('ar_session', JSON.stringify(partial));
++          this.guardarSesion(partial);
+         }),
+         catchError((err) => {
+           console.error('[AuthService.login] HTTP error', {
+@@ -144,8 +157,7 @@ export class AuthService {
+             telefono: res.telefono,
+             email:    res.email,
+           };
+-          this._session.set(full);
+-          sessionStorage.setItem('ar_session', JSON.stringify(full));
++          this.guardarSesion(full);
+         }),
+         catchError((err) => {
+           console.error('[AuthService.validateOtp] HTTP error', {
+diff --git a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
+index c270464..486baaa 100644
+--- a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
++++ b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
+@@ -511,9 +511,21 @@ export class CapturaInfoComponent implements OnInit {
+     const numSiniestro = this.solicitudSvc.numSiniestro() || null;
+     const sess         = this.session()!;
+     const poliza       = polizaK2(sess.numPoliza, sess.inciso);
+-    const email        = v.email!;
++    const email        = (v.email ?? '').trim();
+     const motivo       = this.motivo()!;
+ 
++    this.auth.actualizarContacto({
++      email,
++      telefono: (v.telefono ?? '').trim(),
++      primerNombre: (v.nombres ?? '').trim(),
++      segundoNombre: '',
++      apellidoPaterno: (v.primerApellido ?? '').trim(),
++      apellidoMaterno: (v.segundoApellido ?? '').trim(),
++      estado: (v.estado ?? '').trim(),
++      municipio: (v.municipio ?? '').trim(),
++      codigoPostal: (v.codigoPostal ?? '').trim(),
++    });
++
+     this.solicitudSvc.setServicio(numSiniestro ?? '', motivo);
+ 
+     const servicioExistente = Number(this.solicitudSvc.folio()?.id);
+diff --git a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+index 54acc22..d6eba57 100644
+--- a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
++++ b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+@@ -519,10 +519,10 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+       rateId: vehiculo.id,
+       firstName: asegurado.nombres || 'Asegurado',
+       lastName: [asegurado.primerApellido, asegurado.segundoApellido].filter(Boolean).join(' '),
+-      email: sess?.email ?? '',
++      email: asegurado.email,
+       corpRateId: environment.avasaCorpRateId ?? '',
+       carClass: vehiculo.avasaCarClass ?? vehiculo.categoria ?? '',
+-      cellPhone: (sess?.telefono ?? '').replace(/\D/g, ''),
++      cellPhone: asegurado.telefono.replace(/\D/g, ''),
+       lang: 'es',
+     };
+ 
+-- 
+2.56.1
+
