@@ -1,0 +1,199 @@
+diff --git a/admin/src/app/app-models/api/relevo/relevo_ticket_form.model.ts b/admin/src/app/app-models/api/relevo/relevo_ticket_form.model.ts
+index 4c4a7866..061760ec 100644
+--- a/admin/src/app/app-models/api/relevo/relevo_ticket_form.model.ts
++++ b/admin/src/app/app-models/api/relevo/relevo_ticket_form.model.ts
+@@ -6,6 +6,9 @@ import { RelevoTicketSinisterModel } from "./relevo_ticket_sinister.model";
+ import { RelevoTicketUbicacionTitularModel } from "./relevo_ticket_ubicacion_titular.model";
+ import { RelevoTicketVehiculoAsignadoModel } from "./relevo_ticket_vehiculo_asignado.model";
+ 
++/** Tope de días de AutoRelevo por folio; debe coincidir con DIAS_MAXIMOS_AUTORELEVO del apiserver. */
++export const DIAS_MAXIMOS_AUTORELEVO = 20;
++
+ export interface RelevoTicketFormModel {
+     ServicioAutoRelevo: RelevoTicketServicioModel;
+     AutorelevoSinister: RelevoTicketSinisterModel;
+diff --git a/admin/src/app/app-modules/relevo-car/assignment-data-form/assignment-data-form.component.ts b/admin/src/app/app-modules/relevo-car/assignment-data-form/assignment-data-form.component.ts
+index 57a403da..fe71383b 100644
+--- a/admin/src/app/app-modules/relevo-car/assignment-data-form/assignment-data-form.component.ts
++++ b/admin/src/app/app-modules/relevo-car/assignment-data-form/assignment-data-form.component.ts
+@@ -12,7 +12,7 @@ import { AssistancePlanModel } from 'src/app/app-api-models/catalogs/assistance-
+ import { PlanVehicleGroupModel } from 'src/app/app-api-models/catalogs/ticket-groups.model';
+ import { CatalogsEnumeration, ModulesEnum, OperatorsEnumeration, ProcessResponseEnum } from 'src/app/app-enumerations';
+ import { RelevoHelper } from 'src/app/app-helpers/relevo.helper';
+-import { RelevoTicketFormModel } from 'src/app/app-models/api/relevo/relevo_ticket_form.model';
++import { DIAS_MAXIMOS_AUTORELEVO, RelevoTicketFormModel } from 'src/app/app-models/api/relevo/relevo_ticket_form.model';
+ import { MessagesService } from 'src/app/app-services';
+ import { CatalogsStoreService } from 'src/app/app-store/services/catalog.store.service';
+ import { ProcessStoreService } from 'src/app/app-store/services/process.store.service';
+@@ -121,17 +121,11 @@ export class AssignmentDataFormComponent implements OnInit, OnDestroy {
+ 
+     }
+ 
+-     /** Los días no pueden exceder los días disponibles del folio (reservados más los libres de la póliza). */
+-    daysValidators() {
+-        const available = this.createdTicket?.dias_disponibles;
+-        return available != null ? [Validators.required, Validators.max(available)] : [Validators.required];
+-    }
+-
+     initForm() {
+         this.actionForm = this.formBuilder.group({
+             delivery_car_date: [DateTimeTools.getDateTimeRequestFormat(this.createdTicket?.BoletaInformativa?.fecha_entrega_vehiculo, false), Validators.required],
+             assignment_time: [this.createdTicket?.BoletaInformativa?.tiempo_asignacion, Validators.required],
+-            total_journey_day: [this.createdTicket?.BoletaInformativa?.total_dias_journey, this.daysValidators()],
++            total_journey_day: [this.createdTicket?.BoletaInformativa?.total_dias_journey, [Validators.required, Validators.max(DIAS_MAXIMOS_AUTORELEVO)]],
+             car_model: [this.createdTicket?.VehiculoAsignado?.modelo_vehiculo, Validators.required],
+             grupo_vehiculo_id: [this.createdTicket?.VehiculoAsignado?.grupo, Validators.required]
+         });
+@@ -153,7 +147,7 @@ export class AssignmentDataFormComponent implements OnInit, OnDestroy {
+ 
+     exexFormAction() {
+          if (this.actionForm.get('total_journey_day').hasError('max')) {
+-            MessagesService.fireStaticWarningMessage('Error', `Los días no pueden exceder los ${this.createdTicket.dias_disponibles} días disponibles para este folio.`);
++            MessagesService.fireStaticWarningMessage('Error', `Los días no pueden exceder el máximo permitido de ${DIAS_MAXIMOS_AUTORELEVO} días.`);
+             return;
+         }
+         if (this.actionForm.invalid) {
+diff --git a/admin/src/app/app-modules/relevo-car/follow-up-data-form/follow-up-data-form.component.html b/admin/src/app/app-modules/relevo-car/follow-up-data-form/follow-up-data-form.component.html
+index 34335ae9..0dc77277 100644
+--- a/admin/src/app/app-modules/relevo-car/follow-up-data-form/follow-up-data-form.component.html
++++ b/admin/src/app/app-modules/relevo-car/follow-up-data-form/follow-up-data-form.component.html
+@@ -15,7 +15,7 @@
+                 <label for="exampleInputEmail1"> {{ 'Total effective days of vehicle use' | translate }}</label>
+                 <input type="number" class="form-control mt-2" name="textInputGeneric" min="0"
+                     aria-describedby="total_days" placeholder=" {{ 'Total effective days of vehicle use' | translate }}"
+-                    formControlName="total_days" [attr.max]="createdTicket?.dias_disponibles">
++                    formControlName="total_days" [attr.max]="maxDias">
+                 <small id="total_days" class="form-text text-muted mt-2">Ingresa el siguiente dato: {{
+                     'Total effective days of vehicle use' | translate }}</small>
+             </div>
+diff --git a/admin/src/app/app-modules/relevo-car/follow-up-data-form/follow-up-data-form.component.ts b/admin/src/app/app-modules/relevo-car/follow-up-data-form/follow-up-data-form.component.ts
+index e83f091b..1071b513 100644
+--- a/admin/src/app/app-modules/relevo-car/follow-up-data-form/follow-up-data-form.component.ts
++++ b/admin/src/app/app-modules/relevo-car/follow-up-data-form/follow-up-data-form.component.ts
+@@ -6,7 +6,7 @@ import { Button } from 'primeng/button';
+ import { Subscription } from 'rxjs';
+ import { ModulesEnum, ProcessResponseEnum } from 'src/app/app-enumerations';
+ import { RelevoHelper } from 'src/app/app-helpers/relevo.helper';
+-import { RelevoTicketFormModel } from 'src/app/app-models/api/relevo/relevo_ticket_form.model';
++import { DIAS_MAXIMOS_AUTORELEVO, RelevoTicketFormModel } from 'src/app/app-models/api/relevo/relevo_ticket_form.model';
+ import { MessagesService } from 'src/app/app-services';
+ import { ProcessStoreService } from 'src/app/app-store/services/process.store.service';
+ import { RelevoStoreService } from 'src/app/app-store/services/relevo.store.service';
+@@ -79,15 +79,11 @@ export class FollowUpDataFormComponent implements OnInit {
+ 
+     }
+ 
+-    /** Los días efectivos no pueden exceder los días disponibles del folio (reservados más los libres de la póliza). */
+-    daysValidators() {
+-        const available = this.createdTicket?.dias_disponibles;
+-        return available != null ? [Validators.required, Validators.max(available)] : [Validators.required];
+-    }
++    readonly maxDias = DIAS_MAXIMOS_AUTORELEVO;
+ 
+     initForm() {
+         this.actionForm = this.formBuilder.group({
+-           total_days: [this.createdTicket?.VehiculoAsignado?.total_dias_uso_vehiculo, this.daysValidators()],
++           total_days: [this.createdTicket?.VehiculoAsignado?.total_dias_uso_vehiculo, [Validators.required, Validators.max(DIAS_MAXIMOS_AUTORELEVO)]],
+            total_remaining_days: [{ value: this.createdTicket?.VehiculoAsignado?.restante_dias === 0 ? null : this.createdTicket?.VehiculoAsignado?.restante_dias, disabled: true }]
+         });
+ 
+@@ -111,7 +107,7 @@ export class FollowUpDataFormComponent implements OnInit {
+ 
+     exexFormAction() {
+          if (this.actionForm.get('total_days').hasError('max')) {
+-            MessagesService.fireStaticWarningMessage('Error', `Los días no pueden exceder los ${this.createdTicket.dias_disponibles} días disponibles para este folio.`);
++            MessagesService.fireStaticWarningMessage('Error', `Los días no pueden exceder el máximo permitido de ${DIAS_MAXIMOS_AUTORELEVO} días.`);
+             return;
+         }
+         if (this.actionForm.invalid) {
+diff --git a/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_boleta_service.py b/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_boleta_service.py
+index d47d6109..1f52af4f 100644
+--- a/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_boleta_service.py
++++ b/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_boleta_service.py
+@@ -726,25 +726,13 @@ class AutoRelevoService:
+             self._handle_error(f"El tipo_servicio_id {tipo_servicio_id} no existe", ERROR_NOT_FOUND, 400, rollback=False)
+         return tipo_servicio_id
+ 
+-    def _validate_dias_reservados(self, servicio, payload):
+-        """Valida que los días capturados no excedan los días disponibles del folio."""
+-        disponibles = AutoRelevoEventsManager(g.s()).get_available_days(servicio.siniestro_id)
+-        if disponibles is None:
+-            return
+-
+-        dias_capturados = {
+-            "días del journey": (payload.get("boleta_informativa") or {}).get("total_dias_journey"),
+-        }
+-        vehiculos = payload.get("vehiculos_asignados") or []
+-        for idx, vehiculo in enumerate(vehiculos):
+-            dias_capturados[f"días de uso del vehículo {idx + 1}"] = vehiculo.get("total_dias_uso_vehiculo")
+-
+-        for nombre, dias in dias_capturados.items():
+-            if isinstance(dias, int) and dias > disponibles:
+-                self._handle_error(
+-                    f"Los {nombre} ({dias}) no pueden exceder los {disponibles} días disponibles para este folio.",
+-                    ERROR_INVALID, 400, rollback=False
+-                )
++    def _validate_tope_dias(self, servicio, payload):
++        """Valida que los días capturados no excedan el tope de días de AutoRelevo."""
++        AutoRelevoEventsManager.validate_max_dias(
++            (payload.get("boleta_informativa") or {}).get("total_dias_journey"), "días del journey")
++        for idx, vehiculo in enumerate(payload.get("vehiculos_asignados") or []):
++            AutoRelevoEventsManager.validate_max_dias(
++                vehiculo.get("total_dias_uso_vehiculo"), f"días de uso del vehículo {idx + 1}")
+ 
+     def _settle_dias_efectivos(self, servicio, payload):
+         """Descuenta de la póliza los días efectivos de uso (no los reservados) y calcula los días restantes.
+@@ -764,11 +752,11 @@ class AutoRelevoService:
+             VehiculoAsignado.active_record == True
+         ).all()
+         for vehiculo in vehiculos:
+-            vehiculo.restante_dias = restantes
++            vehiculo.restante_dias = max(restantes, 0)
+ 
+     def _update_related_entities(self, data_manager, servicio, payload):
+         """Actualiza entidades relacionadas del ticket."""
+-        self._validate_dias_reservados(servicio, payload)
++        self._validate_tope_dias(servicio, payload)
+         self._update_service(data_manager, servicio, payload)
+         self._update_boleta_informativa(data_manager, servicio, payload)
+         self._update_datos_titular(data_manager, servicio, payload)
+diff --git a/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_events_manager.py b/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_events_manager.py
+index 724dfb9f..3e683c9c 100644
+--- a/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_events_manager.py
++++ b/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_events_manager.py
+@@ -44,6 +44,13 @@ class AutoRelevoEventsManager:
+     def _error(detail, status_code=400):
+         raise errors.ApiError({"data": [], "detail": detail, "error": ERROR_INVALID}, status_code)
+ 
++    @classmethod
++    def validate_max_dias(cls, dias, nombre="días"):
++        """Unica regla vigente de días por folio: el tope fijo de AutoRelevo.
++        Los días disponibles de la póliza aún no se validan (se siguen contando en el conteo)."""
++        if isinstance(dias, int) and dias > DIAS_MAXIMOS_AUTORELEVO:
++            cls._error(f"Los {nombre} ({dias}) exceden el número máximo permitido ({DIAS_MAXIMOS_AUTORELEVO}).")
++
+     def _find_count(self, prefijo, poliza, inciso, vigencia_inicio):
+         return self.session.query(AutorelevoEventsCount).filter(
+             AutorelevoEventsCount.prefijo == prefijo,
+@@ -72,8 +79,7 @@ class AutoRelevoEventsManager:
+             self._error(f"La vigencia de la póliza terminó el {vigencia_fin.strftime('%d/%m/%Y')}, no se puede generar el folio.")
+         if dias is not None and (not isinstance(dias, int) or isinstance(dias, bool) or dias < 1):
+             self._error("Debe indicar los días de renta del vehículo (mínimo 1).")
+-        if dias is not None and dias > DIAS_MAXIMOS_AUTORELEVO:
+-            self._error(f"Los días de renta solicitados ({dias}) exceden el número máximo permitido ({DIAS_MAXIMOS_AUTORELEVO}).")
++        self.validate_max_dias(dias, "días de renta solicitados")
+         # Si Chubb no informa el inicio, se aproxima un anio atras para poder identificar la vigencia.
+         inicio = vigencia_inicio or (vigencia_fin - timedelta(days=365))
+         count = self._find_count(prefijo, poliza, inciso, inicio)
+@@ -144,10 +150,8 @@ class AutoRelevoEventsManager:
+         event = self._active_event(autorelevo_sinister_id)
+         if not event:
+             return None
++        self.validate_max_dias(dias_efectivos, "días efectivos")
+         count = self.session.query(AutorelevoEventsCount).get(event.events_count_id)
+-        disponibles = count.eventos_restantes + event.numero_eventos
+-        if dias_efectivos > disponibles:
+-            self._error(f"Los días efectivos ({dias_efectivos}) exceden los disponibles: solo hay {disponibles} días de AutoRelevo en la vigencia de la póliza.")
+         count.eventos_usados += dias_efectivos - event.numero_eventos
+         event.numero_eventos = dias_efectivos
+         event.audit_updated_by = g.current_user.id
