@@ -1,0 +1,118 @@
+diff --git a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.spec.ts b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.spec.ts
+new file mode 100644
+index 0000000..6a7a16c
+--- /dev/null
++++ b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.spec.ts
+@@ -0,0 +1,51 @@
++import { signal } from '@angular/core';
++import { TestBed } from '@angular/core/testing';
++import { provideRouter } from '@angular/router';
++import { of, throwError } from 'rxjs';
++import { AuthService } from '../../../core/services/auth.service';
++import { AvAsaApiService } from '../../../core/services/avasa-api.service';
++import { K2ApiService } from '../../../core/services/k2-api.service';
++import { SolicitudService } from '../../../core/services/solicitud.service';
++import { SeleccionVehiculoComponent } from './seleccion-vehiculo.component';
++
++describe('SeleccionVehiculoComponent: correo del asegurado', () => {
++  const folio = signal<Record<string, unknown>>({});
++  const obtenerTicket = jest.fn();
++
++  const crear = () => {
++    folio.set({ id: '704', correoTitular: 'anterior@b.com' });
++    TestBed.configureTestingModule({
++      providers: [
++        provideRouter([]),
++        { provide: AuthService, useValue: { session: signal({ email: 'poliza@b.com' }) } },
++        { provide: AvAsaApiService, useValue: {} },
++        { provide: K2ApiService, useValue: { obtenerTicket, mapearFolio: (t: unknown) => t } },
++        { provide: SolicitudService, useValue: {
++          folio, vehiculo: signal(null), motivo: signal(null), state: signal({}), setFolio: folio.set,
++        } },
++      ],
++    });
++    TestBed.overrideComponent(SeleccionVehiculoComponent, { set: { template: '', imports: [] } });
++    const fixture = TestBed.createComponent(SeleccionVehiculoComponent);
++    fixture.detectChanges();
++    return fixture.componentInstance as unknown as {
++      emailAsegurado(): string; confirmar(): void; submitting(): boolean;
++    };
++  };
++
++  it('toma el correo editado en K2 al abrir y al confirmar', () => {
++    obtenerTicket.mockReturnValue(of({ correoTitular: 'editado@b.com' }));
++    const comp = crear();
++    expect(comp.emailAsegurado()).toBe('editado@b.com');
++
++    obtenerTicket.mockReturnValue(of({ correoTitular: 'otro@b.com' }));
++    comp.confirmar();
++    expect(comp.emailAsegurado()).toBe('otro@b.com');
++    expect(comp.submitting()).toBe(false);
++  });
++
++  it('conserva el correo conocido si K2 no responde', () => {
++    obtenerTicket.mockReturnValue(throwError(() => new Error('502')));
++    expect(crear().emailAsegurado()).toBe('anterior@b.com');
++  });
++});
+diff --git a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+index 61c12fe..72a3611 100644
+--- a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
++++ b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+@@ -9,6 +9,7 @@ import { SidebarLayoutComponent } from '../../../shared/components/sidebar-layou
+ import { VehicleCardComponent } from '../../../shared/components/vehicle-card/vehicle-card.component';
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { CbInputDirective } from '@chubb/ui-components/cb-input';
++import { Observable, catchError, map, of } from 'rxjs';
+ import { Step } from '../../../shared/components/stepper/stepper.component';
+ import { Boleta, AvAsaReservationRequest, PlanAutoRelevo, Vehiculo } from '../../../core/models';
+ import { environment } from '../../../../environments/environment';
+@@ -175,7 +176,7 @@ const MSG_MAX_DIAS = `La reservación no puede exceder un periodo de ${MAX_RESER
+             cbButton
+             [variant]="'primary'"
+             [disabled]="!vehiculoSeleccionado() || !fechaInicio() || !fechaFin() || rangoFechasInvalido() || rangoDiasExcedido() || horaMinimaMismoDiaInvalida() || submitting()"
+-            (click)="continuar()"
++            (click)="confirmar()"
+           >
+             {{ submitting() ? 'Guardando...' : 'Confirmar selección' }}
+           </button>
+@@ -451,6 +452,7 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+   protected dashOffset = () => this.dashCircumference * (1 - this.secondsLeft() / 300);
+ 
+   ngOnInit(): void {
++    this.refrescarCorreoTitular().subscribe();
+     this.timerInterval = setInterval(() => {
+       if (this.secondsLeft() > 0) this.secondsLeft.update((s) => s - 1);
+       else clearInterval(this.timerInterval);
+@@ -518,7 +520,30 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+     });
+   }
+ 
+-  protected continuar(): void {
++  /** El correo puede editarse en K2 con esta pantalla abierta, así que se consulta de nuevo antes de reservar. */
++  protected confirmar(): void {
++    this.submitting.set(true);
++    this.refrescarCorreoTitular().subscribe(() => {
++      this.submitting.set(false);
++      this.continuar();
++    });
++  }
++
++  private refrescarCorreoTitular(): Observable<void> {
++    const folio = this.folio();
++    const ticketId = Number(folio?.id);
++    if (!folio || !ticketId) return of(undefined);
++
++    return this.k2Svc.obtenerTicket(ticketId).pipe(
++      map((ticket) => {
++        const { correoTitular } = this.k2Svc.mapearFolio(ticket);
++        this.solicitudSvc.setFolio({ ...folio, correoTitular });
++      }),
++      catchError(() => of(undefined)),
++    );
++  }
++
++  private continuar(): void {
+     const sess     = this.auth.session();
+     const folio    = this.solicitudSvc.folio();
+     const vehiculo = this.vehiculoSeleccionado();
