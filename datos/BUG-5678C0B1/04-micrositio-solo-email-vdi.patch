@@ -1,0 +1,111 @@
+diff --git a/autorelevo/src/app/core/models/index.ts b/autorelevo/src/app/core/models/index.ts
+index a5bd7d7..08d8dff 100644
+--- a/autorelevo/src/app/core/models/index.ts
++++ b/autorelevo/src/app/core/models/index.ts
+@@ -73,6 +73,7 @@ export interface Folio {
+   // Dónde se requiere el auto si no es la dirección de la póliza
+   estadoEntrega?: string | null;
+   municipioEntrega?: string | null;
++  correoTitular?: string | null;
+   // Fechas de hitos del proceso K2 (para timeline)
+   fechaRecepcionDocumentos?: string | null;
+   fechaAutorizacionSiniestro?: string | null;
+diff --git a/autorelevo/src/app/core/services/k2-api.service.folio.spec.ts b/autorelevo/src/app/core/services/k2-api.service.folio.spec.ts
+new file mode 100644
+index 0000000..7738f61
+--- /dev/null
++++ b/autorelevo/src/app/core/services/k2-api.service.folio.spec.ts
+@@ -0,0 +1,38 @@
++import { TestBed } from '@angular/core/testing';
++import { provideHttpClient } from '@angular/common/http';
++import { provideHttpClientTesting } from '@angular/common/http/testing';
++import { K2ApiService, K2TicketResponse } from './k2-api.service';
++
++describe('K2ApiService.mapearFolio', () => {
++  let svc: K2ApiService;
++  const ticket: K2TicketResponse = {
++    ServicioAutoRelevo: { id: 1, estatus_servicio: 'Pendiente', razon_estatus: null },
++    DocumentosValidacion: [],
++    BoletaInformativa: { id: 1, folio_servicio: 'K2-1' },
++  };
++
++  beforeEach(() => {
++    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
++    svc = TestBed.inject(K2ApiService);
++  });
++
++  it('mapea el correo capturado sin espacios alrededor', () => {
++    const folio = svc.mapearFolio({
++      ...ticket,
++      DatosTitular: { correo_electronico: ' a@b.com ' },
++    });
++    expect(folio).toMatchObject({ correoTitular: 'a@b.com' });
++  });
++
++  it.each([' Pendiente ', ' pEnDiEnTe ', '   '])('mapea el correo %p a null', (correo) => {
++    const folio = svc.mapearFolio({
++      ...ticket,
++      DatosTitular: { correo_electronico: correo },
++    });
++    expect(folio).toMatchObject({ correoTitular: null });
++  });
++
++  it('mapea el correo a null si el ticket no incluye DatosTitular', () => {
++    expect(svc.mapearFolio(ticket)).toMatchObject({ correoTitular: null });
++  });
++});
+diff --git a/autorelevo/src/app/core/services/k2-api.service.ts b/autorelevo/src/app/core/services/k2-api.service.ts
+index 8b44c12..0cbcaa0 100644
+--- a/autorelevo/src/app/core/services/k2-api.service.ts
++++ b/autorelevo/src/app/core/services/k2-api.service.ts
+@@ -563,6 +563,7 @@ export class K2ApiService {
+       motivoServicioId:           boleta?.motivo_servicio_id ?? null,
+       estadoEntrega:              boleta?.estado_entrega ?? null,
+       municipioEntrega:           boleta?.municipio_entrega ?? null,
++      correoTitular:              this.normalizarCorreoTitular(ticket.DatosTitular?.correo_electronico),
+       fechaRecepcionDocumentos:   boleta?.fecha_recepcion_documentos,
+       fechaAutorizacionSiniestro: boleta?.fecha_autorizacion_siniestro,
+       fechaAsignacionAuto:        boleta?.fecha_asignacion_auto,
+@@ -571,6 +572,11 @@ export class K2ApiService {
+     };
+   }
+ 
++  private normalizarCorreoTitular(valor?: string | null): string | null {
++    const correo = valor?.trim();
++    return correo && correo.toLowerCase() !== 'pendiente' ? correo : null;
++  }
++
+   private mapearPayloadReservacionAK2(
+     payload: K2ReservacionPayload,
+     ticketActual: K2TicketResponse
+diff --git a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+index a8c70e1..61c12fe 100644
+--- a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
++++ b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+@@ -129,7 +129,7 @@ const MSG_MAX_DIAS = `La reservación no puede exceder un periodo de ${MAX_RESER
+             </div>
+             <div class="sv-summary-field">
+               <span class="sv-summary-label">Correo</span>
+-              <span class="sv-summary-value">{{ session()?.email ?? '—' }}</span>
++              <span class="sv-summary-value">{{ emailAsegurado() ?? '—' }}</span>
+             </div>
+             <div class="sv-summary-field">
+               <span class="sv-summary-label">Estado</span>
+@@ -331,6 +331,8 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+     return [sess?.apellidoPaterno, sess?.apellidoMaterno].filter(Boolean).join(' ') || '—';
+   });
+ 
++  protected emailAsegurado = computed(() => this.folio()?.correoTitular ?? this.session()?.email);
++
+   protected rangoFechasInvalido = computed(() =>
+     !!this.fechaInicio() && !!this.fechaFin() && this.fechaFin() <= this.fechaInicio()
+   );
+@@ -545,7 +547,7 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+       primerApellido: sess?.apellidoPaterno ?? '',
+       segundoApellido: sess?.apellidoMaterno ?? '',
+       telefono: sess?.telefono ?? '',
+-      email: sess?.email ?? '',
++      email: this.emailAsegurado() ?? '',
+       estado: sess?.estado ?? '',
+       municipio: sess?.municipio ?? '',
+       codigoPostal: sess?.codigoPostal ?? '',
