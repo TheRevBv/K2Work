@@ -7,9 +7,14 @@
  "variables": {
   "layout": "avasa_contratos",
   "ticket_id": "0",
-  "ticket_rechazo": "0"
+  "ticket_rechazo": "0",
+  "prefijo": "",
+  "numero_poliza": "",
+  "inciso_a": "1",
+  "inciso_b": "2",
+  "num_asegurado": ""
  },
- "docs": "Colección única de Autorelevo. `baseUrl` = dev; para el importador sin desplegar cámbialo a `http://127.0.0.1:8080`.\n\n## Importador AVASA\nImportador genérico de K2 (`POST /api/importador/{layout}`, `GET /api/importador/layouts`). Rama `feat/autorelevo-reporte-avasa`; correr el apiserver local (apunta a dev por el proxy 3307).\n\nArchivos sintéticos en `archivos/` (contratos `ZZB*`, sin datos reales). El caso feliz **escribe en dev**: limpiar con `bin/k2-sql dev -f bruno/Autorelevo/limpiar.sql --commit` (requiere confirmación).\n\nEl 403 usa la carpeta *Sin rol*: define `K2_USER_SIN_ROL` y `K2_PASS_SIN_ROL` en `~/.config/k2work/bruno/k2.env` con un usuario sin rol admin/supervisor.\n\nErrores: `{\"error\": {\"data\": [...], \"detail\": ..., \"total_errores\": N}}`.\n\n## Servicio autorizado\nBUG-0FCE5E2C: al autorizar (`POST /api/v1/boleta-informativa/auto-relevo/tickets/{id}/autorizacion`) y pasar a 'Servicio autorizado' se envía 'AUTO RELEVO - Servicio autorizado' al correo del titular con el link al micrositio.\n\nAntes de correr: pon en `ticket_id` un folio en 'Documentación completa en espera de autorización' con TU correo como titular, y en `ticket_rechazo` otro folio en ese mismo estatus. **Escribe en dev.**\n\n## API AVASA\nRequiere `AVASA_API_KEY` en `~/.config/k2work/bruno/k2.env`.",
+ "docs": "Colección única de Autorelevo. `baseUrl` = dev; para el importador sin desplegar cámbialo a `http://127.0.0.1:8080`.\n\n## Importador AVASA\nImportador genérico de K2 (`POST /api/importador/{layout}`, `GET /api/importador/layouts`). Rama `feat/autorelevo-reporte-avasa`; correr el apiserver local (apunta a dev por el proxy 3307).\n\nArchivos sintéticos en `archivos/` (contratos `ZZB*`, sin datos reales). El caso feliz **escribe en dev**: limpiar con `bin/k2-sql dev -f bruno/Autorelevo/limpiar.sql --commit` (requiere confirmación).\n\nEl 403 usa la carpeta *Sin rol*: define `K2_USER_SIN_ROL` y `K2_PASS_SIN_ROL` en `~/.config/k2work/bruno/k2.env` con un usuario sin rol admin/supervisor.\n\nErrores: `{\"error\": {\"data\": [...], \"detail\": ..., \"total_errores\": N}}`.\n\n## Servicio autorizado\nBUG-0FCE5E2C: al autorizar (`POST /api/v1/boleta-informativa/auto-relevo/tickets/{id}/autorizacion`) y pasar a 'Servicio autorizado' se envía 'AUTO RELEVO - Servicio autorizado' al correo del titular con el link al micrositio.\n\nAntes de correr: pon en `ticket_id` un folio en 'Documentación completa en espera de autorización' con TU correo como titular, y en `ticket_rechazo` otro folio en ese mismo estatus. **Escribe en dev.**\n\n## API AVASA\nRequiere `AVASA_API_KEY` en `~/.config/k2work/bruno/k2.env`.\n\n## Incisos (CDSNB-428)\nLogin y folios por inciso. Llena `prefijo`, `numero_poliza`, `num_asegurado` y los dos incisos con una flotilla de SIT; correr en orden. Requiere el backend de la rama `CDSEBAU-428-CDSNB` (desplegado o `baseUrl` = `http://127.0.0.1:8080`). No crea folios ni envía OTP; el login solo guarda el contexto en Redis. Sin folios K2 responde 400 `Sin resultados`, que aquí es válido.",
  "defaults": {
   "method": "GET",
   "path": "/api",
@@ -309,6 +314,94 @@
    "path": "https://micrositio-autorelevo-web-dot-morfeo-dev-321917.ue.r.appspot.com/avasa/2.0/locations/?country=MX&search=MONTERREY",
    "body": null,
    "auth": "none"
+  },
+  {
+   "name": "Login micrositio inciso A",
+   "folder": "Incisos (CDSNB-428)",
+   "method": "POST",
+   "path": "/api/autorelevo/auth/login",
+   "auth": "none",
+   "body": {
+    "poliza": "{{prefijo}}{{numero_poliza}}",
+    "inciso": "{{inciso_a}}",
+    "numAsegurado": "{{num_asegurado}}"
+   },
+   "script": "bru.setVar(\"vehiculo_A\", res.getBody().vehiculo || \"\");",
+   "tests": [
+    "res.getStatus() === 200",
+    "typeof res.getBody().vehiculo === \"string\""
+   ],
+   "docs": "Esperado: nombre y `vehiculo` de ese inciso. `vehiculo` vacío significa que Chubb no lo informó."
+  },
+  {
+   "name": "Login micrositio inciso B",
+   "folder": "Incisos (CDSNB-428)",
+   "method": "POST",
+   "path": "/api/autorelevo/auth/login",
+   "auth": "none",
+   "body": {
+    "poliza": "{{prefijo}}{{numero_poliza}}",
+    "inciso": "{{inciso_b}}",
+    "numAsegurado": "{{num_asegurado}}"
+   },
+   "script": "bru.setVar(\"vehiculo_B\", res.getBody().vehiculo || \"\");",
+   "tests": [
+    "res.getStatus() === 200",
+    "typeof res.getBody().vehiculo === \"string\"",
+    "!!res.getBody().vehiculo && res.getBody().vehiculo !== bru.getVar(\"vehiculo_A\")"
+   ],
+   "docs": "Esperado: nombre y `vehiculo` de ese inciso. El vehículo debe ser distinto al del inciso A (falla si los dos autos tienen la misma descripción)."
+  },
+  {
+   "name": "Folios inciso A",
+   "folder": "Incisos (CDSNB-428)",
+   "method": "GET",
+   "path": "/api/v1/boleta-informativa/auto-relevo/tickets?poliza={{prefijo}}|{{numero_poliza}}|{{inciso_a}}&limit=100",
+   "body": null,
+   "script": "const ids = res.getStatus() === 200 ? res.getBody().data.map((t) => t.id) : [];\nbru.setVar(\"folios_a\", ids);",
+   "tests": [
+    "res.getStatus() === 200 || (res.getStatus() === 400 && JSON.stringify(res.getBody()).includes(\"Sin resultados\"))"
+   ],
+   "docs": "Solo folios del inciso A, abiertos o cerrados."
+  },
+  {
+   "name": "Folios inciso B",
+   "folder": "Incisos (CDSNB-428)",
+   "method": "GET",
+   "path": "/api/v1/boleta-informativa/auto-relevo/tickets?poliza={{prefijo}}|{{numero_poliza}}|{{inciso_b}}&limit=100",
+   "body": null,
+   "script": "const ids = res.getStatus() === 200 ? res.getBody().data.map((t) => t.id) : [];\nbru.setVar(\"folios_b\", ids);",
+   "tests": [
+    "res.getStatus() === 200 || (res.getStatus() === 400 && JSON.stringify(res.getBody()).includes(\"Sin resultados\"))",
+    "ids.every((id) => !bru.getVar(\"folios_a\").includes(id))"
+   ],
+   "docs": "Ningún folio del inciso A."
+  },
+  {
+   "name": "Folios inciso A con cero",
+   "folder": "Incisos (CDSNB-428)",
+   "method": "GET",
+   "path": "/api/v1/boleta-informativa/auto-relevo/tickets?poliza={{prefijo}}|{{numero_poliza}}|0{{inciso_a}}&limit=100",
+   "body": null,
+   "script": "const ids = res.getStatus() === 200 ? res.getBody().data.map((t) => t.id) : [];\n",
+   "tests": [
+    "res.getStatus() === 200 || (res.getStatus() === 400 && JSON.stringify(res.getBody()).includes(\"Sin resultados\"))",
+    "JSON.stringify(ids) === JSON.stringify(bru.getVar(\"folios_a\"))"
+   ],
+   "docs": "`01` debe dar lo mismo que `1`."
+  },
+  {
+   "name": "Folios de toda la póliza",
+   "folder": "Incisos (CDSNB-428)",
+   "method": "GET",
+   "path": "/api/v1/boleta-informativa/auto-relevo/tickets?poliza={{prefijo}}|{{numero_poliza}}&limit=100",
+   "body": null,
+   "script": "const ids = res.getStatus() === 200 ? res.getBody().data.map((t) => t.id) : [];\n",
+   "tests": [
+    "res.getStatus() === 200 || (res.getStatus() === 400 && JSON.stringify(res.getBody()).includes(\"Sin resultados\"))",
+    "[...bru.getVar(\"folios_a\"), ...bru.getVar(\"folios_b\")].every((id) => ids.includes(id))"
+   ],
+   "docs": "Sin inciso: todos, incluidos los viejos sin inciso guardado (hasta 100)."
   }
  ]
 }

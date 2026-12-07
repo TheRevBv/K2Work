@@ -1,0 +1,40 @@
+info:
+  name: "Login micrositio inciso A"
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/autorelevo/auth/login"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "poliza": "{{prefijo}}{{numero_poliza}}",
+        "inciso": "{{inciso_a}}",
+        "numAsegurado": "{{num_asegurado}}"
+      }
+  auth: none
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        bru.setVar("vehiculo_A", res.getBody().vehiculo || "");
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("typeof res.getBody().vehiculo === \"string\"", () => expect(typeof res.getBody().vehiculo === "string").to.be.true);
+
+docs:
+  content: |-
+    Esperado: nombre y `vehiculo` de ese inciso. `vehiculo` vacío significa que Chubb no lo informó.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

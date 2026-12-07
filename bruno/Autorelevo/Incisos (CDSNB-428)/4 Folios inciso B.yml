@@ -1,0 +1,30 @@
+info:
+  name: "Folios inciso B"
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/boleta-informativa/auto-relevo/tickets?poliza={{prefijo}}|{{numero_poliza}}|{{inciso_b}}&limit=100"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const ids = res.getStatus() === 200 ? res.getBody().data.map((t) => t.id) : [];
+        bru.setVar("folios_b", ids);
+        test("res.getStatus() === 200 || (res.getStatus() === 400 && JSON.stringify(res.getBody()).includes(\"Sin resultados\"))", () => expect(res.getStatus() === 200 || (res.getStatus() === 400 && JSON.stringify(res.getBody()).includes("Sin resultados"))).to.be.true);
+        test("ids.every((id) => !bru.getVar(\"folios_a\").includes(id))", () => expect(ids.every((id) => !bru.getVar("folios_a").includes(id))).to.be.true);
+
+docs:
+  content: |-
+    Ningún folio del inciso A.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

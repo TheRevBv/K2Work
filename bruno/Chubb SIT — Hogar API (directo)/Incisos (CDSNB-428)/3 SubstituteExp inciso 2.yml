@@ -1,0 +1,50 @@
+info:
+  name: "SubstituteExp inciso 2"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "https://sit.latam.studiogateway.chubb.com/digital.data.middlewareservicespolicy/Policy/SubstituteExp"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+    - name: "apiVersion"
+      value: "1"
+    - name: "Authorization"
+      value: "Bearer {{chubb_sit_token}}"
+  body:
+    type: json
+    data: |-
+      {
+        "ClaveId": "{{claveInciso}}",
+        "PolizaId": "{{numeroInciso}}",
+        "NumeroInciso": "2"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const d = (res.getBody().Data || [])[0] || {};
+        console.log(JSON.stringify({ Clave: d.Clave, Poliza: d.Poliza, NumeroInciso: d.NumeroInciso, tieneNombre: !!d.PrimerNombre, DescripcionVehiculo: d.DescripcionVehiculo, Marca: d.Marca, Tipo: d.Tipo, Modelo: d.Modelo }, null, 2));
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("String(d.NumeroInciso).trim() === \"2\"", () => expect(String(d.NumeroInciso).trim() === "2").to.be.true);
+  variables:
+    - name: "claveInciso"
+      value: "BE"
+    - name: "numeroInciso"
+      value: "43121257"
+
+docs:
+  content: |-
+    Llena `claveInciso` (prefijo) y `numeroInciso` (número sin prefijo) en Vars. La consola imprime un resumen sin datos personales: es lo que hay que compartir.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

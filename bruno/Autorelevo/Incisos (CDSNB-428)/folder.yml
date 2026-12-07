@@ -1,0 +1,7 @@
+info:
+  name: "Incisos (CDSNB-428)"
+  type: folder
+  seq: 6
+
+request:
+  auth: inherit

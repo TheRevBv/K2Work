@@ -31,6 +31,16 @@ request:
       value: "669"
     - name: ticket_rechazo
       value: "0"
+    - name: prefijo
+      value: "BE"
+    - name: numero_poliza
+      value: "43121257"
+    - name: inciso_a
+      value: "1"
+    - name: inciso_b
+      value: "2"
+    - name: num_asegurado
+      value: "18645334"
 
 docs:
   content: |-

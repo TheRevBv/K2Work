@@ -5,13 +5,13 @@ info:
 
 http:
   method: GET
-  url: https://sit.latam.studiogateway.chubb.com/digital.data.middlewareservicespolicy/Policy/Detail?PolicyNumber=Q250027051
+  url: https://sit.latam.studiogateway.chubb.com/digital.data.middlewareservicespolicy/Policy/Detail?PolicyNumber=A243000760
   headers:
     - name: apiVersion
       value: "1"
   params:
     - name: PolicyNumber
-      value: Q250027051
+      value: A243000760
       type: query
     - name: ""
       value: ""

@@ -1,0 +1,30 @@
+info:
+  name: "Folios inciso A con cero"
+  type: http
+  seq: 5
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/boleta-informativa/auto-relevo/tickets?poliza={{prefijo}}|{{numero_poliza}}|0{{inciso_a}}&limit=100"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const ids = res.getStatus() === 200 ? res.getBody().data.map((t) => t.id) : [];
+
+        test("res.getStatus() === 200 || (res.getStatus() === 400 && JSON.stringify(res.getBody()).includes(\"Sin resultados\"))", () => expect(res.getStatus() === 200 || (res.getStatus() === 400 && JSON.stringify(res.getBody()).includes("Sin resultados"))).to.be.true);
+        test("JSON.stringify(ids) === JSON.stringify(bru.getVar(\"folios_a\"))", () => expect(JSON.stringify(ids) === JSON.stringify(bru.getVar("folios_a"))).to.be.true);
+
+docs:
+  content: |-
+    `01` debe dar lo mismo que `1`.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
