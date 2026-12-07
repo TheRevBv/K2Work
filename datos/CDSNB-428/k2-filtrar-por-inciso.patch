@@ -1,0 +1,614 @@
+diff --git a/apiserver/ix/api/endpoints/autorelevo_auth.py b/apiserver/ix/api/endpoints/autorelevo_auth.py
+index 82351cac..630bac09 100644
+--- a/apiserver/ix/api/endpoints/autorelevo_auth.py
++++ b/apiserver/ix/api/endpoints/autorelevo_auth.py
+@@ -172,6 +172,13 @@ def _new_otp(ctx: dict) -> str:
+ def _del_ctx(poliza: str, inciso: str) -> None:
+     redis_client.delete(_otp_key(poliza, inciso))
+ 
++def _get_inciso_info(svc: AutorelevoPolicyService, poliza: str, inciso: int) -> dict:
++    try:
++        return svc.get_policy_info(poliza, inciso)
++    except Exception as exc:
++        logger.warning("No se pudieron obtener los datos del inciso de Auto Relevo: %s", type(exc).__name__)
++        return {}
++
+ def _detect_autorelevo_plan(policy_coverage: list) -> str | None:
+     """
+     Retorna 'PLUS_PREMIUM', 'PLUS', o None.
+@@ -217,7 +224,8 @@ def autorelevo_login():
+     1. Valida póliza + inciso + asegurado
+     2. Obtiene teléfono / email y datos personales del asegurado
+     3. Detecta plan Auto Relevo (PLUS / PLUS_PREMIUM) desde policyCoverage
+-    4. Genera OTP y guarda contexto en Redis — NO envía aún
++    4. Toma nombre y vehículo del inciso, si Chubb los informa
++    5. Genera OTP y guarda contexto en Redis — NO envía aún
+     Retorna datos enmascarados y plan para que el frontend muestre la pantalla de canal.
+     """
+     data          = g.json
+@@ -290,7 +298,24 @@ def autorelevo_login():
+             message="La póliza no cuenta con las coberturas de autorelevo, favor de contactar con un agente."
+         )
+ 
+-    # 4 — Generar OTP y guardar contexto (sin enviar)
++    # 4 — Nombre y vehículo del inciso (opcionales)
++    inciso_info = _get_inciso_info(svc, poliza, int(inciso))
++    nombre_inciso = str(inciso_info.get("PrimerNombre") or "").strip()
++    if nombre_inciso:
++        primer_nombre = nombre_inciso
++        segundo_nombre = str(inciso_info.get("SegundoNombre") or "").strip()
++        apellido_paterno = str(inciso_info.get("ApellidoPaterno") or "").strip()
++        apellido_materno = str(inciso_info.get("ApellidoMaterno") or "").strip()
++
++    vehiculo = str(inciso_info.get("DescripcionVehiculo") or "").strip()
++    if not vehiculo:
++        partes = (
++            str(inciso_info.get(campo) or "").strip()
++            for campo in ("Marca", "Tipo", "Modelo")
++        )
++        vehiculo = " ".join(filter(None, partes))
++
++    # 5 — Generar OTP y guardar contexto (sin enviar)
+     otp_code = _gen_otp()
+     _save_ctx(poliza, inciso, {
+         "otp":             otp_code,
+@@ -303,6 +328,7 @@ def autorelevo_login():
+         "segundoNombre":   segundo_nombre,
+         "apellidoPaterno": apellido_paterno,
+         "apellidoMaterno": apellido_materno,
++        "vehiculo":        vehiculo,
+         "municipio":       municipio,
+         "estado":          estado,
+         "codigoPostal":    codigo_postal,
+@@ -318,6 +344,7 @@ def autorelevo_login():
+         "segundoNombre":    segundo_nombre,
+         "apellidoPaterno":  apellido_paterno,
+         "apellidoMaterno":  apellido_materno,
++        "vehiculo":         vehiculo,
+         "municipio":        municipio,
+         "estado":           estado,
+         "codigoPostal":     codigo_postal,
+diff --git a/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_boleta_service.py b/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_boleta_service.py
+index a25abaab..1a062179 100644
+--- a/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_boleta_service.py
++++ b/apiserver/ix/boletas_informativas/auto_relevo/api/auto_relevo_boleta/auto_relevo_boleta_service.py
+@@ -1,5 +1,5 @@
+ from flask import g
+-from sqlalchemy import func
++from sqlalchemy import func, select
+ from sqlalchemy.exc import SQLAlchemyError
+ from ix.api import errors
+ from datetime import datetime, timedelta, timezone
+@@ -12,7 +12,7 @@ from sqlalchemy.orm import joinedload, with_loader_criteria
+ from ix.boletas_informativas.auto_relevo.api.utils.related_models import related_models
+ from ix.boletas_informativas.auto_relevo.api.auto_relevo_boleta.auto_relevo_boleta_models import (
+     ServicioAutoRelevo, AutorelevoSinister, BoletaInformativa, DatosTitular,VehiculoAsignado,
+-    AutorelevoCancelReason, AutorelevoCancelSubreason)
++    AutorelevoCancelReason, AutorelevoCancelSubreason, AutorelevoEvent, AutorelevoEventsCount)
+ from ix.boletas_informativas.models.documents_model import DocumentoValidacion, TipoServicioBoleta,MotivoServicio, DocumentoRequerido
+ from ix.boletas_informativas.auto_relevo.api.auto_relevo_boleta.auto_relevo_data_manager import AutoRelevoDataManager
+ from ix.boletas_informativas.auto_relevo.api.auto_relevo_boleta.auto_relevo_events_manager import AutoRelevoEventsManager, parse_chubb_date
+@@ -66,20 +66,20 @@ class AutoRelevoService:
+             self._handle_error(f"No se encontró el ticket con ID {ticket_id}", ERROR_NOT_FOUND, 404, rollback=False)
+ 
+     def _parse_policy_parts(self, poliza):
+-            """Extrae prefijo, número e inciso de una póliza tipo ABC|12345 o ABC|12345|1."""
+-            parts = (poliza or "").split('|')
+-            if len(parts) < 2 or not parts[0] or not parts[1]:
+-                self._handle_error(
+-                    "Formato de póliza inválido. Se esperaba PREFIJO|NUMERO o PREFIJO|NUMERO|INCISO",
+-                    ERROR_INVALID,
+-                    400,
+-                    rollback=False,
+-                )
+-            return parts[0], parts[1], parts[2] if len(parts) > 2 else None
++        """Extrae prefijo, número e inciso (sin ceros a la izquierda) de PREFIJO|NUMERO[|INCISO]."""
++        parts = (poliza or "").split('|')
++        if len(parts) < 2 or not parts[0] or not parts[1]:
++            self._handle_error(
++                "Formato de póliza inválido. Se esperaba PREFIJO|NUMERO o PREFIJO|NUMERO|INCISO",
++                ERROR_INVALID,
++                400,
++                rollback=False,
++            )
++        inciso = parts[2].strip() if len(parts) > 2 else ""
++        return parts[0], parts[1], inciso.lstrip("0") or inciso or None
+ 
+     def _matches_policy(self, data, sufijo_poliza, numero_poliza, inciso_poliza=None):
+         """Valida que al menos un registro de Chubb corresponda a la póliza recibida."""
+-        expected_inciso = str(inciso_poliza or "").strip()
+         for item in data:
+             if not isinstance(item, dict):
+                 continue
+@@ -89,7 +89,7 @@ class AutoRelevoService:
+ 
+             if clave != sufijo_poliza or numero != numero_poliza:
+                 continue
+-            if expected_inciso and inciso != expected_inciso:
++            if inciso_poliza and inciso != inciso_poliza:
+                 continue
+             return True
+         return False
+@@ -204,6 +204,8 @@ class AutoRelevoService:
+             else:
+                 self._handle_error("Debe proporcionar siniestro o póliza", ERROR_INVALID, 400, rollback=False)
+ 
++            if poliza and inciso_poliza:
++                query = query.filter(Sinister.policy_incised == inciso_poliza)
+             results = [] if solo_venta else query.all()
+             if not results:
+                 response = self._fetch_chubb(siniestro, poliza, token)
+@@ -325,13 +327,11 @@ class AutoRelevoService:
+             if not sinister_chubb_id and not poliza:
+                 self._handle_error("Debe proporcionar 'sinister_chubb_id' o 'poliza'", ERROR_INVALID, 400, rollback=False)
+ 
+-            partes = poliza.split('|') if poliza else []
+-            numero_poliza = partes[1] if len(partes) > 1 else None
++            numero_poliza = inciso_poliza = None
+ 
+-            # Un folio abierto por póliza: si ya existe, se informa (409) en lugar de crear un duplicado
+             if poliza:
+-                prefijo_poliza, numero_abierto, _ = self._parse_policy_parts(poliza)
+-                abierto = self._find_open_ticket(prefijo_poliza, numero_abierto)
++                prefijo_poliza, numero_poliza, inciso_poliza = self._parse_policy_parts(poliza)
++                abierto = self._find_open_ticket(prefijo_poliza, numero_poliza, inciso_poliza)
+                 if abierto:
+                     boleta_abierta = abierto.boleta_informativa
+                     raise errors.ApiError({
+@@ -372,7 +372,7 @@ class AutoRelevoService:
+             events_manager = AutoRelevoEventsManager(g.s())
+             vigencia_inicio, vigencia_fin = self._get_vigencia(sinister_data, sinister_chubb_id, poliza_completa, token)
+             events_count = events_manager.validate_and_get_count(
+-                sinister_data.get("policy_key"), poliza, str(sinister_data.get("policy_incised") or ""),
++                sinister_data.get("policy_key"), poliza, inciso_poliza or str(sinister_data.get("policy_incised") or ""),
+                 vigencia_inicio, vigencia_fin, payload.get("dias_solicitados"),
+                 permitir_vigencia_vencida=con_siniestro
+             )
+@@ -1113,14 +1113,30 @@ class AutoRelevoService:
+             query = self._filter_by_generic(query, generic_filter)
+         return query
+ 
+-    def _filter_by_policy(self, query, policy):
+-        """Filtra por póliza (PREFIJO|NUMERO). Responde 400 si el formato es inválido."""
+-        sufijo_poliza, numero_poliza, _ = self._parse_policy_parts(policy)
++    def _policy_conditions(self, prefijo, numero_poliza, inciso=None):
++        """Construye las condiciones de póliza e inciso."""
++        conditions = [
++            AutorelevoSinister.prefijo == prefijo,
++            AutorelevoSinister.poliza == numero_poliza,
++        ]
++        if inciso:
++            event_match = (
++                select(AutorelevoEvent.id)
++                .join(AutorelevoEventsCount, AutorelevoEvent.events_count_id == AutorelevoEventsCount.id)
++                .where(
++                    AutorelevoEvent.autorelevo_sinister_id == AutorelevoSinister.id,
++                    AutorelevoEventsCount.inciso == inciso,
++                )
++                .correlate(AutorelevoSinister)
++                .exists()
++            )
++            conditions.append(event_match)
++        return conditions
+ 
+-        return query.join(ServicioAutoRelevo.siniestro).filter(
+-            AutorelevoSinister.prefijo == sufijo_poliza,
+-            AutorelevoSinister.poliza == numero_poliza
+-        )
++    def _filter_by_policy(self, query, policy):
++        """Filtra por póliza y, si se solicita, por inciso."""
++        parts = self._parse_policy_parts(policy)
++        return query.join(ServicioAutoRelevo.siniestro).filter(*self._policy_conditions(*parts))
+ 
+     def _filter_open(self, query):
+         """Deja solo tickets abiertos: activos y fuera de ESTATUS_SIN_RECALCULO (Finalizado, Cancelado, No autorizado)."""
+@@ -1129,27 +1145,21 @@ class AutoRelevoService:
+             ServicioAutoRelevo.estatus_servicio.notin_(ESTATUS_SIN_RECALCULO)
+         )
+ 
+-    def _find_open_ticket(self, prefijo, numero_poliza):
+-        """Devuelve el ticket abierto más reciente de la póliza, o None."""
++    def _find_open_ticket(self, prefijo, numero_poliza, inciso=None):
++        """Devuelve el folio abierto más reciente de la póliza y el inciso."""
+         query = g.s().query(ServicioAutoRelevo).join(ServicioAutoRelevo.siniestro).filter(
+-            AutorelevoSinister.prefijo == prefijo,
+-            AutorelevoSinister.poliza == numero_poliza
++            *self._policy_conditions(prefijo, numero_poliza, inciso)
+         )
+         return self._filter_open(query).order_by(ServicioAutoRelevo.id.desc()).first()
+ 
+     def _filter_by_generic(self, query, generic_filter):
+-        """Filtra por filtro genérico."""
+-        desgloce_poliza=generic_filter.split('|')
+-        sufijo_poliza=desgloce_poliza[0]
+-        numero_poliza=desgloce_poliza[1]
++        """Filtra por número de siniestro o póliza."""
+         sinister_match = g.s().query(AutorelevoSinister.id).filter(AutorelevoSinister.numero_siniestro == generic_filter).all()
+         if sinister_match:
+             return query.filter(ServicioAutoRelevo.siniestro_id.in_([s.id for s in sinister_match]))
+ 
+-        policy_match = g.s().query(AutorelevoSinister.id).filter(
+-            AutorelevoSinister.prefijo == sufijo_poliza,
+-            AutorelevoSinister.poliza == numero_poliza
+-        ).all()
++        parts = self._parse_policy_parts(generic_filter)
++        policy_match = g.s().query(AutorelevoSinister.id).filter(*self._policy_conditions(*parts)).all()
+         if policy_match:
+             return query.filter(ServicioAutoRelevo.siniestro_id.in_([s.id for s in policy_match]))
+ 
+diff --git a/apiserver/ix/tests/auto_relevo/test_filtros_inciso.py b/apiserver/ix/tests/auto_relevo/test_filtros_inciso.py
+new file mode 100644
+index 00000000..818c280b
+--- /dev/null
++++ b/apiserver/ix/tests/auto_relevo/test_filtros_inciso.py
+@@ -0,0 +1,147 @@
++"""Consultas y validación de folios por inciso."""
++from datetime import date
++from types import SimpleNamespace
++from unittest.mock import Mock
++
++import pytest
++from sqlalchemy import create_engine
++from sqlalchemy.orm import Query, Session
++
++from ix.boletas_informativas.auto_relevo.api.auto_relevo_boleta import auto_relevo_boleta_service as modulo
++from ix.boletas_informativas.auto_relevo.api.auto_relevo_boleta.auto_relevo_boleta_models import (
++    AutorelevoEvent, AutorelevoEventsCount, AutorelevoSinister, EstatusEventoEnum, ServicioAutoRelevo,
++)
++
++
++def _sql(query):
++    return str(query.statement.compile(compile_kwargs={"literal_binds": True}))
++
++
++@pytest.mark.parametrize("sufijo, con_inciso", [("| 1 ", True), ("| ", False), ("", False)])
++def test_sql_filtro_por_poliza(sufijo, con_inciso):
++    query = modulo.AutoRelevoService()._filter_by_policy(Query([ServicioAutoRelevo]), f"CE|123{sufijo}")
++    sql = _sql(query)
++    assert "autorelevo_sinister.prefijo = 'CE'" in sql
++    assert "autorelevo_sinister.poliza = '123'" in sql
++    if con_inciso:
++        assert "EXISTS (SELECT" in sql
++        assert "autorelevo_event.autorelevo_sinister_id = autorelevo_sinister.id" in sql
++        assert "autorelevo_event.events_count_id = autorelevo_events_count.id" in sql
++        assert "autorelevo_events_count.inciso = '1'" in sql
++        assert "status_eventos" not in sql
++        assert "autorelevo_event.active_record" not in sql
++    else:
++        assert "EXISTS" not in sql
++
++
++@pytest.fixture
++def folios(monkeypatch):
++    engine = create_engine("sqlite:///:memory:")
++    tables = [modelo.__table__ for modelo in (
++        AutorelevoSinister, ServicioAutoRelevo, AutorelevoEventsCount, AutorelevoEvent,
++    )]
++    try:
++        AutorelevoSinister.metadata.create_all(engine, tables=tables)
++        with Session(engine) as session:
++            monkeypatch.setattr(modulo, "g", SimpleNamespace(s=lambda: session))
++            for folio, inciso, estatus in (
++                (1, "1", "Autorizado"), (2, "2", "Autorizado"), (3, "", "Autorizado"),
++                (4, None, "Autorizado"), (5, "1", "Cancelado"),
++            ):
++                session.add(AutorelevoSinister(
++                    id=folio, numero_siniestro=str(folio), prefijo="CE", poliza="123",
++                    linea_negocio="Auto", producto="Auto", sponsor="Chubb", audit_created_by=1,
++                ))
++                session.add(ServicioAutoRelevo(
++                    id=folio, siniestro_id=folio, sinister_chubb_id=str(folio), estatus_servicio=estatus,
++                    boleta_informativa_id=folio, datos_titular_id=folio, tipo_servicio_id=1, audit_created_by=1,
++                ))
++                if inciso is None:
++                    continue
++                session.add(AutorelevoEventsCount(
++                    id=folio, prefijo="CE", poliza="123", inciso=inciso,
++                    vigencia_inicio=date(2025, folio, 1), vigencia_fin=date(2026, folio, 1),
++                    eventos_total=15, eventos_restantes=15, audit_created_by=1,
++                ))
++                session.add(AutorelevoEvent(
++                    autorelevo_sinister_id=folio, events_count_id=folio, prefijo="CE", poliza="123",
++                    numero_eventos=1, audit_created_by=1, active_record=folio != 5,
++                    status_eventos=EstatusEventoEnum.CANCELADO if folio == 5 else EstatusEventoEnum.RESERVADO,
++                ))
++            session.add(AutorelevoEvent(
++                autorelevo_sinister_id=1, events_count_id=1, prefijo="CE", poliza="123",
++                numero_eventos=1, audit_created_by=1, status_eventos=EstatusEventoEnum.FINALIZADO,
++            ))
++            session.commit()
++            yield session
++    finally:
++        engine.dispose()
++
++
++@pytest.mark.parametrize("filtro", ["_filter_by_policy", "_filter_by_generic"])
++def test_folios_por_inciso_sin_duplicados(folios, filtro):
++    filtrar = getattr(modulo.AutoRelevoService(), filtro)
++    query = folios.query(ServicioAutoRelevo.id)
++    por_inciso = filtrar(query, "CE|123|1").order_by(ServicioAutoRelevo.id)
++    assert por_inciso.count() == 2
++    assert por_inciso.limit(1).offset(1).all() == [(5,)]
++    assert por_inciso.all() == [(1,), (5,)]
++    for poliza in ("CE|123", "CE|123|", "CE|123|  "):
++        assert {row.id for row in filtrar(query, poliza)} == {1, 2, 3, 4, 5}
++
++
++@pytest.mark.parametrize("recibido, esperado", [("01", "1"), (" 10 ", "10"), ("0", "0"), ("", None)])
++def test_inciso_sin_ceros_a_la_izquierda(recibido, esperado):
++    assert modulo.AutoRelevoService()._parse_policy_parts(f"CE|123|{recibido}") == ("CE", "123", esperado)
++
++
++def test_folio_abierto_por_inciso(folios):
++    service = modulo.AutoRelevoService()
++    assert service._find_open_ticket("CE", "123", "1").id == 1
++    assert service._find_open_ticket("CE", "123", "2").id == 2
++    assert service._find_open_ticket("CE", "123", "3") is None
++    assert service._find_open_ticket("CE", "123").id == 4
++
++
++@pytest.mark.parametrize("sufijo, inciso_local, esperado", [("| 1 ", "", "1"), ("| ", "2", "2")])
++def test_crear_ticket_valida_el_conteo_del_inciso(monkeypatch, sufijo, inciso_local, esperado):
++    service = modulo.AutoRelevoService()
++    vigencia = (date(2026, 1, 1), date(2027, 1, 1))
++    datos = {"policy_key": "CE", "policy_number": "123", "policy_incised": inciso_local}
++    monkeypatch.setattr(service, "_find_open_ticket", Mock(return_value=None))
++    monkeypatch.setattr(service, "search_sinister", Mock(return_value={"data": [datos]}))
++    monkeypatch.setattr(service, "_get_vigencia", Mock(return_value=vigencia))
++    monkeypatch.setattr(service, "parser_sinister_to_boleta", Mock())
++    monkeypatch.setattr(modulo, "g", SimpleNamespace(s=Mock()))
++    manager = Mock()
++    manager.validate_and_get_count.side_effect = RuntimeError("fin de validación")
++    monkeypatch.setattr(modulo, "AutoRelevoEventsManager", Mock(return_value=manager))
++
++    with pytest.raises(RuntimeError, match="fin de validación"):
++        service.create_ticket({"poliza": f"CE|123{sufijo}", "dias_solicitados": 3, "razon_estatus": "Prueba"}, "token")
++
++    manager.validate_and_get_count.assert_called_once_with(
++        "CE", "123", esperado, *vigencia, 3, permitir_vigencia_vencida=False,
++    )
++
++
++@pytest.mark.parametrize("siniestro", [None, "S123"])
++@pytest.mark.parametrize("sufijo, con_inciso", [("| 1 ", True), ("| ", False)])
++def test_busqueda_local_de_siniestro_filtra_por_inciso(monkeypatch, siniestro, sufijo, con_inciso):
++    service = modulo.AutoRelevoService()
++    query = Query([modulo.Sinister])
++    monkeypatch.setattr(modulo, "g", SimpleNamespace(s=lambda: SimpleNamespace(query=lambda _: query)))
++    resultado = [{"sinister_chubb_id": "S123"}]
++
++    def consultar(consulta):
++        where = _sql(consulta).split("WHERE", 1)[1]
++        assert "sinister.policy_key = 'CE'" in where
++        assert "sinister.policy_number = '123'" in where
++        assert ("sinister.policy_incised = '1'" in where) == con_inciso
++        assert ("sinister.sinister_chubb_id = 'S123'" in where) == bool(siniestro)
++        return resultado
++
++    monkeypatch.setattr(Query, "all", consultar)
++    monkeypatch.setattr(service, "_validar_antiguedad_desde_chubb", Mock())
++    monkeypatch.setattr(service, "serialize_model_object", lambda registros: registros)
++    assert service.search_sinister(siniestro, f"CE|123{sufijo}", "token")["data"] == resultado
+diff --git a/apiserver/ix/tests/auto_relevo/test_login_inciso.py b/apiserver/ix/tests/auto_relevo/test_login_inciso.py
+new file mode 100644
+index 00000000..db17e6c0
+--- /dev/null
++++ b/apiserver/ix/tests/auto_relevo/test_login_inciso.py
+@@ -0,0 +1,106 @@
++import json
++from types import SimpleNamespace
++from unittest.mock import Mock
++
++import pytest
++
++from ix.api.endpoints import autorelevo_auth as auth
++
++
++NOMBRE_POLIZA = {
++    "primerNombre": "Ana",
++    "segundoNombre": "María",
++    "apellidoPaterno": "López",
++    "apellidoMaterno": "Pérez",
++}
++NOMBRE_INCISO = {
++    "primerNombre": "Luis",
++    "segundoNombre": "",
++    "apellidoPaterno": "Díaz",
++    "apellidoMaterno": "Ruiz",
++}
++
++
++@pytest.mark.parametrize("info,excepcion,nombre,vehiculo", [
++    (
++        {
++            "PrimerNombre": " Luis ",
++            "SegundoNombre": None,
++            "ApellidoPaterno": "Díaz",
++            "ApellidoMaterno": "Ruiz",
++            "DescripcionVehiculo": " Nissan Versa ",
++            "Marca": "Nissan",
++            "Modelo": 2024,
++            "Placas": "ABC123",
++            "NumeroSerie": "SERIE",
++        },
++        None, NOMBRE_INCISO, "Nissan Versa",
++    ),
++    ({}, RuntimeError("dato privado"), NOMBRE_POLIZA, ""),
++    (
++        {
++            "PrimerNombre": None,
++            "SegundoNombre": "Luis",
++            "ApellidoPaterno": "Díaz",
++            "ApellidoMaterno": "Ruiz",
++            "DescripcionVehiculo": " ",
++            "Marca": " Nissan ",
++            "Tipo": "Versa",
++            "Modelo": 2024,
++        },
++        None, NOMBRE_POLIZA, "Nissan Versa 2024",
++    ),
++])
++def test_login_datos_del_inciso(monkeypatch, caplog, info, excepcion, nombre, vehiculo):
++    servicio = Mock()
++    servicio.get_policy_detail.return_value = {
++        "responseData": {
++            "insured": {
++                "firstName": "Ana",
++                "secondName": "María",
++                "lastName": "López",
++                "maidenName": "Pérez",
++                "phoneNumber": "5512345678",
++                "email": "ana@example.com",
++                "address": {"city": "Puebla", "state": "Puebla", "zipCode": "72000"},
++            },
++            "risks": [{"coverages": [{"policyCoverage": "AUTO RELEVO PLUS CDS"}]}],
++        },
++    }
++    servicio.get_policy_info.return_value = {
++        **info, "phoneNumber": "5598765432", "email": "inciso@example.com",
++    }
++    servicio.get_policy_info.side_effect = excepcion
++    redis = Mock()
++    monkeypatch.setattr(auth, "AutorelevoPolicyService", lambda: servicio)
++    monkeypatch.setattr(auth, "redis_client", redis)
++    monkeypatch.setattr(auth, "_gen_otp", lambda: "123456")
++    monkeypatch.setattr(auth, "g", SimpleNamespace(json={
++        "poliza": "CD12345", "inciso": "2", "numAsegurado": "100",
++    }))
++
++    respuesta = auth.autorelevo_login.__wrapped__()
++
++    servicio.get_policy_info.assert_called_once_with("CD12345", 2)
++    redis.set.assert_called_once()
++    clave, datos = redis.set.call_args.args
++    assert clave == "autorelevo:otp:CD12345:2"
++    contexto = json.loads(datos)
++    assert contexto["otp"] == "123456"
++    esperado = {
++        **nombre,
++        "vehiculo": vehiculo,
++        "telefono": "5512345678",
++        "email": "ana@example.com",
++        "municipio": "Puebla",
++        "estado": "Puebla",
++        "codigoPostal": "72000",
++        "planAutoRelevo": "PLUS",
++    }
++    for campo, valor in esperado.items():
++        assert respuesta[campo] == contexto[campo] == valor
++    assert respuesta["telefono_masked"] == "**** **** 5678"
++    assert respuesta["email_masked"] == "a***@example.com"
++    if excepcion:
++        assert "No se pudieron obtener los datos del inciso" in caplog.text
++        assert str(excepcion) not in caplog.text
+diff --git a/apiserver/ix/tests/auto_relevo/test_tickets_abiertos.py b/apiserver/ix/tests/auto_relevo/test_tickets_abiertos.py
+index 68ff7183..0e6f1782 100644
+--- a/apiserver/ix/tests/auto_relevo/test_tickets_abiertos.py
++++ b/apiserver/ix/tests/auto_relevo/test_tickets_abiertos.py
+@@ -3,6 +3,7 @@ from types import SimpleNamespace
+ from unittest.mock import MagicMock, patch
+ 
+ import pytest
++from flask import g
+ from sqlalchemy.orm import Query
+ 
+ from ix.api import errors
+@@ -36,15 +37,16 @@ def test_poliza_sin_formato_valido_responde_400(poliza):
+     assert _error_code(exc) == 400
+ 
+ 
+-def test_crear_ticket_con_folio_abierto_responde_409():
++@pytest.mark.parametrize("sufijo, inciso", [("", None), ("| 1 ", "1")])
++def test_crear_ticket_con_folio_abierto_responde_409(sufijo, inciso):
+     abierto = SimpleNamespace(id=648, estatus_servicio="Autorizado",
+                               boleta_informativa=SimpleNamespace(folio_servicio="AR-2026-00648"))
+     service = AutoRelevoService()
+     with patch.object(AutoRelevoService, "_find_open_ticket", return_value=abierto) as buscar, \
+             patch.object(AutoRelevoService, "search_sinister") as search:
+         with pytest.raises(errors.ApiError) as exc:
+-            service.create_ticket({"poliza": "CE|50001692"}, "token")
+-    buscar.assert_called_once_with("CE", "50001692")
++            service.create_ticket({"poliza": f"CE|50001692{sufijo}"}, "token")
++    buscar.assert_called_once_with("CE", "50001692", inciso)
+     search.assert_not_called()  # no se consulta a Chubb ni se crea nada
+     assert _error_code(exc) == 409
+     cuerpo = exc.value.args[0]
+@@ -72,7 +74,8 @@ def _manager_con_evento(status, dias=5, usados=5):
+ 
+ 
+ @pytest.mark.parametrize("estatus", ["Cancelado", "No autorizado"])
+-def test_folio_cancelado_o_no_autorizado_libera_evento(estatus):
++def test_folio_cancelado_o_no_autorizado_libera_evento(estatus, app_context):
++    g.s = MagicMock()
+     servicio = SimpleNamespace(estatus_servicio=estatus, siniestro_id=7)
+     with patch("ix.boletas_informativas.auto_relevo.api.auto_relevo_boleta.auto_relevo_boleta_service."
+                "AutoRelevoEventsManager") as manager_cls:
+diff --git a/apiserver/ix/tests/test_autorelevo_policy.py b/apiserver/ix/tests/test_autorelevo_policy.py
+index 344cb2e8..36b9941e 100644
+--- a/apiserver/ix/tests/test_autorelevo_policy.py
++++ b/apiserver/ix/tests/test_autorelevo_policy.py
+@@ -38,3 +38,26 @@ def test_poliza_rechazada_sigue_siendo_value_error(svc):
+     with patch("ix.tools.services.autorelevo_policy.req_lib.post", return_value=rechazo):
+         with pytest.raises(ValueError, match="Póliza no válida"):
+             svc.validate_policy("Q250027051", 1, "2016019796")
++
++
++@pytest.mark.parametrize("poliza,clave", [(12345, None), (" CD12345 ", " CD ")])
++def test_get_policy_info_devuelve_el_inciso_solicitado(svc, poliza, clave):
++    esperado = {"Poliza": poliza, "NumeroInciso": " 2 ", "Clave": clave}
++    data = [{"Poliza": 12345, "NumeroInciso": 1}, esperado]
++    with patch.object(svc, "_query_policy", return_value={"Data": data}) as query, \
++            patch.object(svc, "get_policy_data") as get_policy_data:
++        assert svc.get_policy_info("CD12345", 2) == esperado
++
++    query.assert_called_once_with({"ClaveId": "CD", "PolizaId": "12345", "NumeroInciso": "2"})
++    get_policy_data.assert_not_called()
++
++
++@pytest.mark.parametrize("data", [
++    [{"Poliza": 12345, "NumeroInciso": 1}],
++    [{"Poliza": 54321, "NumeroInciso": 2}],
++    [{"Poliza": 12345, "NumeroInciso": 2, "Clave": "CE"}],
++    [],
++])
++def test_get_policy_info_sin_coincidencia(svc, data):
++    with patch.object(svc, "_query_policy", return_value={"Data": data}):
++        assert svc.get_policy_info("CD12345", 2) == {}
+diff --git a/apiserver/ix/tools/services/autorelevo_policy.py b/apiserver/ix/tools/services/autorelevo_policy.py
+index 314f7a08..997a3625 100644
+--- a/apiserver/ix/tools/services/autorelevo_policy.py
++++ b/apiserver/ix/tools/services/autorelevo_policy.py
+@@ -86,19 +86,24 @@ class AutorelevoPolicyService(ChubbPolicy):
+                     raise
+ 
+     def get_policy_info(self, poliza: str, inciso: int) -> dict:
+-        """
+-        POST Policy/SubstituteExp (heredado de ChubbPolicy.get_policy_data())
+-        Retorna Data[0] del response con información completa de la póliza.
+-        """
+-        prefix = poliza[:2].upper()   # ej. "CD"
+-        number = poliza[2:]            # ej. "123456789"
++        """Devuelve los datos del inciso de la póliza solicitada o un diccionario vacío."""
++        prefix = poliza[:2].upper()
++        number = poliza[2:]
+         payload = {
+             "ClaveId":      prefix,
+             "PolizaId":     number,
+-            "NumeroInciso": str(inciso),
++            "NumeroInciso": str(inciso).strip(),
+         }
+-        response = self.get_policy_data(payload)
+-        return response.get("Data", [{}])[0]
++        response = self._query_policy(payload)
++        for item in response.get("Data") or []:
++            clave = str(item.get("Clave") or "").strip()
++            if (
++                str(item.get("Poliza")).strip() in (number, poliza)
++                and str(item.get("NumeroInciso")).strip() == payload["NumeroInciso"]
++                and clave in ("", prefix)
++            ):
++                return item
++        return {}
+ 
+     # ── Privado ───────────────────────────────────────────────────────────────
+ 

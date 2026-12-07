@@ -1,0 +1,380 @@
+diff --git a/autorelevo/src/app/core/models/index.ts b/autorelevo/src/app/core/models/index.ts
+index db482c8..214107b 100644
+--- a/autorelevo/src/app/core/models/index.ts
++++ b/autorelevo/src/app/core/models/index.ts
+@@ -17,6 +17,7 @@ export interface AuthSession {
+   telefono: string;
+   email: string;
+   planAutoRelevo?: PlanAutoRelevo;
++  vehiculo?: string;
+   // Datos del asegurado — devueltos por Policy/Detail en login
+   primerNombre?: string;
+   segundoNombre?: string;
+diff --git a/autorelevo/src/app/core/services/auth.service.spec.ts b/autorelevo/src/app/core/services/auth.service.spec.ts
+new file mode 100644
+index 0000000..2c10e58
+--- /dev/null
++++ b/autorelevo/src/app/core/services/auth.service.spec.ts
+@@ -0,0 +1,61 @@
++import { provideHttpClient } from '@angular/common/http';
++import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
++import { TestBed } from '@angular/core/testing';
++import { provideRouter } from '@angular/router';
++import { environment } from '../../../environments/environment';
++import { AuthService } from './auth.service';
++
++describe('AuthService.polizaConInciso', () => {
++  const clave = 'ar_session';
++
++  beforeEach(() => {
++    sessionStorage.removeItem(clave);
++    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideRouter([])] });
++  });
++
++  afterEach(() => sessionStorage.removeItem(clave));
++
++  it('devuelve la póliza en formato K2 con el inciso de la sesión', () => {
++    sessionStorage.setItem(clave, JSON.stringify({ numPoliza: 'q2-500.27051', inciso: ' 2 ' }));
++    expect(TestBed.inject(AuthService).polizaConInciso()).toBe('Q2|50027051|2');
++  });
++
++  it('devuelve null sin sesión', () => {
++    expect(TestBed.inject(AuthService).polizaConInciso()).toBeNull();
++  });
++});
++
++describe('AuthService.login', () => {
++  beforeEach(() => {
++    sessionStorage.removeItem('ar_session');
++    TestBed.configureTestingModule({
++      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
++    });
++  });
++
++  afterEach(() => {
++    sessionStorage.removeItem('ar_session');
++    TestBed.inject(HttpTestingController).verify();
++  });
++
++  it.each([
++    { caso: 'cuando K2 lo devuelve', campo: { vehiculo: 'Mazda CX-5' }, esperado: 'Mazda CX-5' },
++    { caso: 'cuando K2 lo omite', campo: {}, esperado: '' },
++  ])('guarda el vehículo asegurado en sesión $caso', ({ campo, esperado }) => {
++    const auth = TestBed.inject(AuthService);
++    auth.login({ numPoliza: 'Q2|50027051', inciso: '2', numAsegurado: '1' }).subscribe();
++
++    TestBed.inject(HttpTestingController)
++      .expectOne({ method: 'POST', url: `${environment.k2ApiUrl}/auth/login` })
++      .flush({
++        telefono_masked: '******1234',
++        email_masked: null,
++        telefono: '5555551234',
++        email: '',
++        ...campo,
++      });
++
++    expect(auth.session()).toMatchObject({ vehiculo: esperado });
++    expect(JSON.parse(sessionStorage.getItem('ar_session')!)).toMatchObject({ vehiculo: esperado });
++  });
++});
+diff --git a/autorelevo/src/app/core/services/auth.service.ts b/autorelevo/src/app/core/services/auth.service.ts
+index c0700d9..0c1c5bf 100644
+--- a/autorelevo/src/app/core/services/auth.service.ts
++++ b/autorelevo/src/app/core/services/auth.service.ts
+@@ -5,7 +5,7 @@ import { tap, catchError, throwError } from 'rxjs';
+ import { AuthSession, LoginCredentials, PlanAutoRelevo } from '../models';
+ import { environment } from '../../../environments/environment';
+ import { PLAN_LABELS } from '../../shared/constants/plans';
+-import { normalizarPoliza } from '../utils/poliza';
++import { normalizarPoliza, polizaK2 } from '../utils/poliza';
+ 
+ const formatoNombre = (valor?: string | null): string =>
+   (valor ?? '').trim().toLowerCase().replace(/(^|\s)\S/g, (letra) => letra.toUpperCase());
+@@ -34,6 +34,10 @@ export class AuthService {
+   }
+ 
+   readonly session     = this._session.asReadonly();
++  readonly polizaConInciso = computed<string | null>(() => {
++    const sesion = this.session();
++    return sesion?.numPoliza ? polizaK2(sesion.numPoliza, sesion.inciso) : null;
++  });
+   /** La sesión cuenta como iniciada solo después de validar el OTP (el login crea una sesión parcial sin token). */
+   readonly isAuthenticated = computed(() => !!this._session()?.token);
+ 
+@@ -90,6 +94,7 @@ export class AuthService {
+         telefono:         string;
+         email:            string;
+         planAutoRelevo?:  PlanAutoRelevo;
++        vehiculo?:        string;
+         primerNombre?:    string;
+         segundoNombre?:   string;
+         apellidoPaterno?: string;
+@@ -115,6 +120,7 @@ export class AuthService {
+             telefono:        res.telefono_masked,
+             email:           res.email_masked ?? '',
+             planAutoRelevo:  res.planAutoRelevo,
++            vehiculo:        res.vehiculo ?? '',
+             primerNombre:    res.primerNombre    ?? '',
+             segundoNombre:   res.segundoNombre   ?? '',
+             apellidoPaterno: res.apellidoPaterno ?? '',
+diff --git a/autorelevo/src/app/core/services/solicitud.service.spec.ts b/autorelevo/src/app/core/services/solicitud.service.spec.ts
+new file mode 100644
+index 0000000..0520e65
+--- /dev/null
++++ b/autorelevo/src/app/core/services/solicitud.service.spec.ts
+@@ -0,0 +1,36 @@
++import { computed, signal } from '@angular/core';
++import { TestBed } from '@angular/core/testing';
++import { Folio } from '../models';
++import { AuthService } from './auth.service';
++import { SolicitudService } from './solicitud.service';
++
++describe('SolicitudService', () => {
++  const clave = 'ar_solicitud_state';
++
++  afterEach(() => sessionStorage.removeItem(clave));
++
++  it('conserva el folio guardado para la misma póliza e inciso y lo borra al cambiar el inciso', () => {
++    const sesion = signal({ numPoliza: 'Q250027051', inciso: '1' });
++    const auth = {
++      polizaConInciso: computed(() => `Q2|50027051|${sesion().inciso}`),
++    };
++    const folio: Folio = {
++      id: '1',
++      folio: 'AR-001',
++      estatus: 'en_revision',
++      fechaSolicitud: '2026-12-01',
++      fechaActualizacion: '2026-12-01',
++    };
++    sessionStorage.setItem(clave, JSON.stringify({ poliza: 'Q2|50027051|1', folio }));
++    TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: auth }] });
++    const solicitud = TestBed.inject(SolicitudService);
++
++    TestBed.tick();
++    expect(solicitud.folio()).toEqual(folio);
++
++    sesion.update((valor) => ({ ...valor, inciso: '2' }));
++    TestBed.tick();
++    expect(solicitud.folio()).toBeNull();
++    expect(solicitud.state().poliza).toBe('Q2|50027051|2');
++  });
++});
+diff --git a/autorelevo/src/app/core/services/solicitud.service.ts b/autorelevo/src/app/core/services/solicitud.service.ts
+index dd8e702..b06d1c6 100644
+--- a/autorelevo/src/app/core/services/solicitud.service.ts
++++ b/autorelevo/src/app/core/services/solicitud.service.ts
+@@ -61,7 +61,7 @@ export class SolicitudService {
+     });
+ 
+     effect(() => {
+-      const poliza = this.auth.session()?.numPoliza ?? null;
++      const poliza = this.auth.polizaConInciso();
+       untracked(() => {
+         if (this._state().poliza !== poliza) this._state.set({ ...INITIAL, poliza });
+       });
+diff --git a/autorelevo/src/app/features/auth/otp/otp.component.ts b/autorelevo/src/app/features/auth/otp/otp.component.ts
+index 705ad09..8decad6 100644
+--- a/autorelevo/src/app/features/auth/otp/otp.component.ts
++++ b/autorelevo/src/app/features/auth/otp/otp.component.ts
+@@ -498,13 +498,12 @@ export class OtpComponent implements OnDestroy {
+   }
+ 
+   private checkActiveTicket(): void {
+-    const session = this.auth.session();
+-    if (!session?.numPoliza) {
++    const poliza = this.auth.polizaConInciso();
++    if (!poliza) {
+       this.loading.set(false);
+       this.router.navigate(['/solicitud/servicio']);
+       return;
+     }
+-    const poliza = `${session.numPoliza.slice(0, 2)}|${session.numPoliza.slice(2)}`;
+     const consultando = this.auth.intencion() === 'estatus';
+     // Consultar estatus: último folio de la póliza (cualquier estatus).
+     // Iniciar solicitud: solo folios abiertos, para no crear un duplicado.
+@@ -520,7 +519,7 @@ export class OtpComponent implements OnDestroy {
+             this.router.navigate(['/estado']);
+           }
+         } else if (consultando) {
+-          this.apiError.set('No encontramos ningún folio de Autorelevo para tu póliza.');
++          this.apiError.set('No encontramos ningún folio de Autorelevo para tu póliza e inciso.');
+         } else {
+           this.router.navigate(['/solicitud/servicio']);
+         }
+diff --git a/autorelevo/src/app/features/estado/estado-solicitud/estado-solicitud.component.ts b/autorelevo/src/app/features/estado/estado-solicitud/estado-solicitud.component.ts
+index bdeafd1..c1af8f7 100644
+--- a/autorelevo/src/app/features/estado/estado-solicitud/estado-solicitud.component.ts
++++ b/autorelevo/src/app/features/estado/estado-solicitud/estado-solicitud.component.ts
+@@ -11,7 +11,6 @@ import { AvAsaConsultaResponse, DocumentoRequerido, EstatusSolicitud, Folio } fr
+ import { ESTATUS_TERMINALES } from '../../../shared/constants';
+ import { of, switchMap } from 'rxjs';
+ import { Step, StepStatus } from '../../../shared/components/stepper/stepper.component';
+-import { polizaK2 } from '../../../core/utils/poliza';
+ import { parseDateTimeFlexible } from '../../../core/utils/date-time';
+ 
+ @Component({
+@@ -86,6 +85,11 @@ import { parseDateTimeFlexible } from '../../../core/utils/date-time';
+               <div class="es-field"><span class="es-fl">Nombre</span><span class="es-fv">{{ session()?.primerNombre ?? '—' }}</span></div>
+               <div class="es-field"><span class="es-fl">Primer apellido</span><span class="es-fv">{{ session()?.apellidoPaterno ?? '—' }}</span></div>
+               <div class="es-field"><span class="es-fl">Segundo apellido</span><span class="es-fv">{{ session()?.apellidoMaterno ?? '—' }}</span></div>
++              <div class="es-field"><span class="es-fl">Póliza</span><span class="es-fv">{{ session()?.numPoliza ?? '—' }}</span></div>
++              <div class="es-field"><span class="es-fl">Inciso</span><span class="es-fv">{{ session()?.inciso ?? '—' }}</span></div>
++              @if (session()?.vehiculo; as vehiculo) {
++                <div class="es-field"><span class="es-fl">Vehículo asegurado</span><span class="es-fv">{{ vehiculo }}</span></div>
++              }
+               <div class="es-field"><span class="es-fl">Teléfono</span><span class="es-fv">{{ session()?.telefono ?? '—' }}</span></div>
+               <div class="es-field"><span class="es-fl">Correo electrónico</span><span class="es-fv">{{ session()?.email ?? '—' }}</span></div>
+               <div class="es-field"><span class="es-fl">Municipio / Alcaldía</span><span class="es-fv">{{ session()?.municipio ?? '—' }}</span></div>
+@@ -117,6 +121,16 @@ import { parseDateTimeFlexible } from '../../../core/utils/date-time';
+                 <span class="es-fl">Póliza</span>
+                 <span class="es-fv">{{ session()?.numPoliza ?? '—' }}</span>
+               </div>
++              <div class="es-field">
++                <span class="es-fl">Inciso</span>
++                <span class="es-fv">{{ session()?.inciso ?? '—' }}</span>
++              </div>
++              @if (session()?.vehiculo; as vehiculo) {
++                <div class="es-field">
++                  <span class="es-fl">Vehículo asegurado</span>
++                  <span class="es-fv">{{ vehiculo }}</span>
++                </div>
++              }
+               <div class="es-field">
+                 <span class="es-fl">Teléfono</span>
+                 <span class="es-fv">{{ session()?.telefono ?? '—' }}</span>
+@@ -398,8 +412,8 @@ export class EstadoSolicitudComponent implements OnInit {
+ 
+   ngOnInit(): void {
+     const folio = this.folio();
+-    const session = this.session();
+-    if (!folio || !session?.numPoliza) return;
++    const poliza = this.auth.polizaConInciso();
++    if (!folio || !poliza) return;
+ 
+     this.cargarDetalleReservacionDesdeAvasa();
+     this.sincronizarMotivo(folio);
+@@ -414,7 +428,6 @@ export class EstadoSolicitudComponent implements OnInit {
+       return;
+     }
+ 
+-    const poliza = polizaK2(session.numPoliza);
+     this.k2Svc.buscarTicketActivo(poliza, folio.sinisterChubbId).subscribe({
+       next: (ticket) => {
+         const ticketId = ticket?.ServicioAutoRelevo?.id ?? parseInt(folio.id, 10);
+diff --git a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
+index c127a2c..baaf1b3 100644
+--- a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
++++ b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
+@@ -13,7 +13,6 @@ import { CbAlertBannerComponent } from '@chubb/ui-components/cb-alert-banner';
+ import { DocumentoRequerido, MotivoSolicitud } from '../../../core/models';
+ import { Step } from '../../../shared/components/stepper/stepper.component';
+ import { firstValueFrom } from 'rxjs';
+-import { polizaK2 } from '../../../core/utils/poliza';
+ 
+ const MOTIVO_LABELS: Record<MotivoSolicitud, string> = {
+   averia_mecanica: 'Avería mecánica',
+@@ -461,11 +460,11 @@ export class CapturaInfoComponent implements OnInit {
+       codigoPostal:    s.codigoPostal    ?? '',
+     });
+ 
+-    const poliza = polizaK2(s.numPoliza);
++    const poliza = this.auth.polizaConInciso();
+     this.k2Svc.obtenerDocumentosDelMotivo(this.motivo()!).subscribe((documentos) => {
+       if (documentos) this.documentos = documentos;
+       // Solo se retoma el ticket de K2 si esta solicitud ya tiene folio; una nueva no debe adoptar uno anterior.
+-      if (this.solicitudSvc.folio()) this.cargarDocumentosDesdeK2(poliza);
++      if (poliza && this.solicitudSvc.folio()) this.cargarDocumentosDesdeK2(poliza);
+     });
+   }
+ 
+@@ -509,12 +508,16 @@ export class CapturaInfoComponent implements OnInit {
+       return;
+     }
+     this.apiError.set(null);
++    const poliza = this.auth.polizaConInciso();
++    if (!poliza) {
++      this.router.navigate(['/auth/login']);
++      return;
++    }
++
+     this.loading.set(true);
+ 
+     const v            = this.form.value;
+     const numSiniestro = this.solicitudSvc.numSiniestro() || null;
+-    const sess         = this.session()!;
+-    const poliza       = polizaK2(sess.numPoliza, sess.inciso);
+     const email        = (v.email ?? '').trim();
+     const motivo       = this.motivo()!;
+ 
+diff --git a/autorelevo/src/app/features/solicitud/num-siniestro/num-siniestro.component.ts b/autorelevo/src/app/features/solicitud/num-siniestro/num-siniestro.component.ts
+index 7332131..4d40136 100644
+--- a/autorelevo/src/app/features/solicitud/num-siniestro/num-siniestro.component.ts
++++ b/autorelevo/src/app/features/solicitud/num-siniestro/num-siniestro.component.ts
+@@ -7,7 +7,6 @@ import { K2ApiService, detalleErrorK2 } from '../../../core/services/k2-api.serv
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { CbInputDirective } from '@chubb/ui-components/cb-input';
+ import { CbAlertBannerComponent } from '@chubb/ui-components/cb-alert-banner';
+-import { polizaK2 } from '../../../core/utils/poliza';
+ 
+ @Component({
+   selector: 'app-num-siniestro',
+@@ -261,10 +260,14 @@ export class NumSiniestroComponent {
+     this.apiError.set(null);
+     if (this.form.invalid) return;
+ 
++    const poliza = this.auth.polizaConInciso();
++    if (!poliza) {
++      this.router.navigate(['/auth/login']);
++      return;
++    }
++
+     this.loading.set(true);
+     const numSiniestro = this.form.value.numSiniestro!.trim();
+-    const sess         = this.auth.session()!;
+-    const poliza       = polizaK2(sess.numPoliza, sess.inciso);
+ 
+     this.k2Svc.validateSiniestro(numSiniestro, poliza).subscribe({
+       next: () => {
+diff --git a/autorelevo/src/app/features/solicitud/seleccion-servicio/seleccion-servicio.component.ts b/autorelevo/src/app/features/solicitud/seleccion-servicio/seleccion-servicio.component.ts
+index adfb029..9dd597d 100644
+--- a/autorelevo/src/app/features/solicitud/seleccion-servicio/seleccion-servicio.component.ts
++++ b/autorelevo/src/app/features/solicitud/seleccion-servicio/seleccion-servicio.component.ts
+@@ -195,12 +195,11 @@ export class SeleccionServicioComponent {
+     }
+ 
+     // Avería mecánica: sin siniestro, pero la póliza debe estar vigente.
+-    const sess = this.auth.session();
+-    if (!sess?.numPoliza) {
++    const poliza = this.auth.polizaConInciso();
++    if (!poliza) {
+       this.router.navigate(['/auth/login']);
+       return;
+     }
+-    const poliza = `${sess.numPoliza.slice(0, 2)}|${sess.numPoliza.slice(2)}|${sess.inciso}`;
+     this.loading.set(true);
+     this.k2Svc.validatePolizaVigente(poliza).subscribe({
+       next: () => {
+diff --git a/autorelevo/src/app/shared/components/sidebar-layout/sidebar-layout.component.ts b/autorelevo/src/app/shared/components/sidebar-layout/sidebar-layout.component.ts
+index 7bf933a..ffbfc4f 100644
+--- a/autorelevo/src/app/shared/components/sidebar-layout/sidebar-layout.component.ts
++++ b/autorelevo/src/app/shared/components/sidebar-layout/sidebar-layout.component.ts
+@@ -30,7 +30,10 @@ import { AuthService } from '../../../core/services/auth.service';
+               <p class="sb-tipo">{{ tipoServicio }}</p>
+             }
+             @if (poliza) {
+-              <p class="sb-poliza">Póliza {{ poliza }}</p>
++              <p class="sb-poliza">Póliza {{ poliza }}@if (session()?.inciso; as inciso) { · Inciso {{ inciso }}}</p>
++            }
++            @if (session()?.vehiculo; as vehiculo) {
++              <p class="sb-poliza">{{ vehiculo }}</p>
+             }
+             @if (plan ?? planLabel(); as texto) {
+               <p class="sb-plan">Plan: {{ texto }}</p>
+@@ -175,6 +178,7 @@ import { AuthService } from '../../../core/services/auth.service';
+ })
+ export class SidebarLayoutComponent {
+   private auth = inject(AuthService);
++  protected readonly session = this.auth.session;
+   protected readonly planLabel = this.auth.planLabel;
+ 
+   @Input() tipoServicio?: string;
