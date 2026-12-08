@@ -42,3 +42,4 @@ Rutas relativas a `../K2-Full-Portal` (K2).
 - `K2-Full-Portal/apiserver/ix/apps/csv/`: CSVProcessor con estrategias (solo CSV).
 - `K2-Full-Portal/apiserver/ix/apps/importador/`: importador genérico xlsx/csv → tabla. Agregar un layout = un `ImportLayout` en `layouts.py` (registro validado al importar). Endpoint `POST /api/importador/<layout>`.
 - `bin/k2-bruno`: spec con `form: [{name, file|value}]` genera cuerpos multipart (subida de archivos).
+- `micrositio-autorelevo-real/autorelevo/src/app/shared/constants/contacto.ts`: `CONTACTO_AUTORELEVO` (correo de atención al asegurado). En templates usar `<app-contacto-email />` (`shared/components/contacto-email/`), no un literal (CDSNB-427).

@@ -1,0 +1,453 @@
+diff --git a/autorelevo/src/app/features/auth/bienvenida/bienvenida.component.ts b/autorelevo/src/app/features/auth/bienvenida/bienvenida.component.ts
+index 15fe708..f5a5b2b 100644
+--- a/autorelevo/src/app/features/auth/bienvenida/bienvenida.component.ts
++++ b/autorelevo/src/app/features/auth/bienvenida/bienvenida.component.ts
+@@ -1,11 +1,12 @@
+ import { Component } from '@angular/core';
+ import { RouterLink } from '@angular/router';
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
++import { ContactoEmailComponent } from '../../../shared/components/contacto-email/contacto-email.component';
+ 
+ @Component({
+   selector: 'app-bienvenida',
+   standalone: true,
+-  imports: [RouterLink, CbButtonDirective],
++  imports: [RouterLink, CbButtonDirective, ContactoEmailComponent],
+   template: `
+     <section class="bv-layout">
+ 
+@@ -55,8 +56,8 @@ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ 
+           <p class="bvc-help-title">¿Tienes problemas para entrar?</p>
+           <p class="bvc-contact">
+-            Comunícate al
+-            <a href="tel:8114239106" class="bvc-phone">811 423 9106</a>
++            Escríbenos a
++            <app-contacto-email />
+           </p>
+         </div>
+       </div>
+@@ -174,13 +175,6 @@ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+       color: var(--c-muted);
+     }
+ 
+-    .bvc-phone {
+-      color: var(--c-secondary);
+-      font-weight: 600;
+-      text-decoration: none;
+-      &:hover { text-decoration: underline; }
+-    }
+-
+     @media (max-width: 768px) {
+       .bv-layout { flex-direction: column; }
+       .bv-left { flex: 0 0 auto; padding: 28px 20px 20px; }
+diff --git a/autorelevo/src/app/features/auth/canal-verificacion/canal-verificacion.component.ts b/autorelevo/src/app/features/auth/canal-verificacion/canal-verificacion.component.ts
+index 19cc78f..8701986 100644
+--- a/autorelevo/src/app/features/auth/canal-verificacion/canal-verificacion.component.ts
++++ b/autorelevo/src/app/features/auth/canal-verificacion/canal-verificacion.component.ts
+@@ -4,13 +4,14 @@ import { AuthService } from '../../../core/services/auth.service';
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { CbAlertBannerComponent } from '@chubb/ui-components/cb-alert-banner';
+ import { SelectionCardComponent } from '../../../shared/components/selection-card/selection-card.component';
++import { ContactoEmailComponent } from '../../../shared/components/contacto-email/contacto-email.component';
+ 
+ type Canal = 'sms' | 'email';
+ 
+ @Component({
+   selector: 'app-canal-verificacion',
+   standalone: true,
+-  imports: [CbButtonDirective, CbAlertBannerComponent, SelectionCardComponent],
++  imports: [CbButtonDirective, CbAlertBannerComponent, SelectionCardComponent, ContactoEmailComponent],
+   template: `
+     <div class="cv-layout">
+ 
+@@ -43,7 +44,7 @@ type Canal = 'sms' | 'email';
+             Por tu seguridad, enviaremos un código de 6 dígitos al medio que elijas.
+           </p>
+           <p class="cv-contact-note">
+-            Si no reconoces los medios de contacto comunícate al teléfono 811 423 9106.
++            Si no reconoces los medios de contacto escríbenos a <app-contacto-email />.
+           </p>
+ 
+           <div class="cv-cards">
+diff --git a/autorelevo/src/app/features/auth/login/login.component.ts b/autorelevo/src/app/features/auth/login/login.component.ts
+index 6f8dc70..745835d 100644
+--- a/autorelevo/src/app/features/auth/login/login.component.ts
++++ b/autorelevo/src/app/features/auth/login/login.component.ts
+@@ -5,11 +5,12 @@ import { AuthService } from '../../../core/services/auth.service';
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { CbInputDirective } from '@chubb/ui-components/cb-input';
+ import { CbAlertBannerComponent } from '@chubb/ui-components/cb-alert-banner';
++import { ContactoEmailComponent } from '../../../shared/components/contacto-email/contacto-email.component';
+ 
+ @Component({
+   selector: 'app-login',
+   standalone: true,
+-  imports: [ReactiveFormsModule, RouterLink, CbButtonDirective, CbInputDirective, CbAlertBannerComponent],
++  imports: [ReactiveFormsModule, RouterLink, CbButtonDirective, CbInputDirective, CbAlertBannerComponent, ContactoEmailComponent],
+   template: `
+     <div class="login-layout">
+ 
+@@ -49,8 +50,8 @@ import { CbAlertBannerComponent } from '@chubb/ui-components/cb-alert-banner';
+ 
+           <h1 class="lf-title">Identificación del asegurado</h1>
+           <p class="lf-subtitle">
+-            ¿Necesitas ayuda? Llámanos al
+-            <a href="tel:8114239106" class="lf-phone">811 423 9106</a>
++            ¿Necesitas ayuda? Escríbenos a
++            <app-contacto-email />
+           </p>
+ 
+           <form [formGroup]="form" (ngSubmit)="onSubmit()" novalidate>
+@@ -206,13 +207,6 @@ import { CbAlertBannerComponent } from '@chubb/ui-components/cb-alert-banner';
+       color: var(--c-muted);
+       margin-bottom: 32px;
+     }
+-    .lf-phone {
+-      color: var(--c-secondary);
+-      font-weight: 600;
+-      text-decoration: none;
+-      &:hover { text-decoration: underline; }
+-    }
+-
+     /* ── Field spacing (cbInput handles visual styling) ────────── */
+     .lf-field { margin-bottom: 24px; }
+ 
+diff --git a/autorelevo/src/app/features/estado/motivo-rechazo/motivo-rechazo.component.ts b/autorelevo/src/app/features/estado/motivo-rechazo/motivo-rechazo.component.ts
+index 594d7aa..6831f59 100644
+--- a/autorelevo/src/app/features/estado/motivo-rechazo/motivo-rechazo.component.ts
++++ b/autorelevo/src/app/features/estado/motivo-rechazo/motivo-rechazo.component.ts
+@@ -4,11 +4,12 @@ import { SolicitudService } from '../../../core/services/solicitud.service';
+ import { AuthService } from '../../../core/services/auth.service';
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
++import { ContactoEmailComponent } from '../../../shared/components/contacto-email/contacto-email.component';
+ 
+ @Component({
+   selector: 'app-motivo-rechazo',
+   standalone: true,
+-  imports: [CbButtonDirective, CbIconComponent],
++  imports: [CbButtonDirective, CbIconComponent, ContactoEmailComponent],
+   template: `
+     <div class="mr-layout">
+ 
+@@ -42,8 +43,8 @@ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
+         </div>
+ 
+         <p class="mr-contact">
+-          ¿Tienes alguna duda? Comunícate al
+-          <a href="tel:8114239106" class="mr-phone">811 423 9106</a>
++          ¿Tienes alguna duda? Escríbenos a
++          <app-contacto-email />
+         </p>
+ 
+         <div class="mr-actions">
+@@ -178,13 +179,6 @@ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
+       margin-bottom: 32px;
+     }
+ 
+-    .mr-phone {
+-      color: var(--c-secondary);
+-      font-weight: 600;
+-      text-decoration: none;
+-      &:hover { text-decoration: underline; }
+-    }
+-
+     .mr-actions {
+       display: flex;
+       gap: 12px;
+diff --git a/autorelevo/src/app/features/estado/solicitud-no-autorizada/solicitud-no-autorizada.component.ts b/autorelevo/src/app/features/estado/solicitud-no-autorizada/solicitud-no-autorizada.component.ts
+index a8b21f3..7daf65d 100644
+--- a/autorelevo/src/app/features/estado/solicitud-no-autorizada/solicitud-no-autorizada.component.ts
++++ b/autorelevo/src/app/features/estado/solicitud-no-autorizada/solicitud-no-autorizada.component.ts
+@@ -2,11 +2,12 @@ import { Component, inject } from '@angular/core';
+ import { AuthService } from '../../../core/services/auth.service';
+ import { SolicitudService } from '../../../core/services/solicitud.service';
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
++import { ContactoEmailComponent } from '../../../shared/components/contacto-email/contacto-email.component';
+ 
+ @Component({
+   selector: 'app-solicitud-no-autorizada',
+   standalone: true,
+-  imports: [CbButtonDirective],
++  imports: [CbButtonDirective, ContactoEmailComponent],
+   template: `
+     <section class="sna-wrap">
+       <div class="sna-card">
+@@ -14,7 +15,7 @@ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+         <p class="sna-help">
+           Parece que necesitas una atención personalizada.
+           <br>
+-          Por favor comunícate al <a href="tel:8114239106">811 423 9106</a> y uno de nuestros agentes con gusto te atenderá.
++          Por favor escríbenos a <app-contacto-email /> y uno de nuestros agentes con gusto te atenderá.
+         </p>
+ 
+         <div class="sna-reason-block">
+@@ -61,16 +62,6 @@ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+       border-bottom: 1px solid #d9d9d9;
+     }
+ 
+-    .sna-help a {
+-      color: #0b4dbb;
+-      font-weight: 700;
+-      text-decoration: none;
+-    }
+-
+-    .sna-help a:hover {
+-      text-decoration: underline;
+-    }
+-
+     .sna-reason-block {
+       margin-bottom: 28px;
+       max-width: 560px;
+diff --git a/autorelevo/src/app/features/estado/sucursal/sucursal.component.ts b/autorelevo/src/app/features/estado/sucursal/sucursal.component.ts
+index af4abdb..7f0f11f 100644
+--- a/autorelevo/src/app/features/estado/sucursal/sucursal.component.ts
++++ b/autorelevo/src/app/features/estado/sucursal/sucursal.component.ts
+@@ -11,6 +11,7 @@ import { CbInputDirective } from '@chubb/ui-components/cb-input';
+ import { CbInlineSpinnerComponent } from '@chubb/ui-components/cb-inline-spinner';
+ import { Step } from '../../../shared/components/stepper/stepper.component';
+ import { Sucursal } from '../../../core/models';
++import { ContactoEmailComponent } from '../../../shared/components/contacto-email/contacto-email.component';
+ 
+ const SIDEBAR_STEPS: Step[] = [
+   { label: 'Solicitud recibida',    status: 'done' },
+@@ -22,7 +23,7 @@ const SIDEBAR_STEPS: Step[] = [
+ @Component({
+   selector: 'app-sucursal',
+   standalone: true,
+-  imports: [FormsModule, SidebarLayoutComponent, CbButtonDirective, CbIconComponent, CbInputDirective, CbInlineSpinnerComponent],
++  imports: [FormsModule, SidebarLayoutComponent, CbButtonDirective, CbIconComponent, CbInputDirective, CbInlineSpinnerComponent, ContactoEmailComponent],
+   template: `
+     <app-sidebar-layout
+       tipoServicio="{{ motivoLabel() }}"
+@@ -100,13 +101,13 @@ const SIDEBAR_STEPS: Step[] = [
+           </div>
+         } @else if (sucursales().length === 0) {
+           <div class="su-loading" role="status">
+-            No hay sucursales disponibles para tu ubicación. Comunícate al número de abajo.
++            No hay sucursales disponibles para tu ubicación. Escríbenos al correo de abajo.
+           </div>
+         }
+ 
+         <p class="su-contact">
+-          ¿Tienes alguna duda? Comunícate al
+-          <a href="tel:8114239106" class="su-phone">811 423 9106</a>
++          ¿Tienes alguna duda? Escríbenos a
++          <app-contacto-email />
+         </p>
+ 
+         <!-- Actions -->
+@@ -234,13 +235,6 @@ const SIDEBAR_STEPS: Step[] = [
+       margin-bottom: 32px;
+     }
+ 
+-    .su-phone {
+-      color: var(--c-secondary);
+-      font-weight: 600;
+-      text-decoration: none;
+-      &:hover { text-decoration: underline; }
+-    }
+-
+     /* ── Actions ───────────────────────────────────────────────── */
+     .su-actions {
+       display: flex;
+diff --git a/autorelevo/src/app/features/solicitud/en-espera/en-espera.component.ts b/autorelevo/src/app/features/solicitud/en-espera/en-espera.component.ts
+index be16a6a..516221a 100644
+--- a/autorelevo/src/app/features/solicitud/en-espera/en-espera.component.ts
++++ b/autorelevo/src/app/features/solicitud/en-espera/en-espera.component.ts
+@@ -4,11 +4,12 @@ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
+ import { SolicitudService } from '../../../core/services/solicitud.service';
+ import { AuthService } from '../../../core/services/auth.service';
++import { ContactoEmailComponent } from '../../../shared/components/contacto-email/contacto-email.component';
+ 
+ @Component({
+   selector: 'app-en-espera',
+   standalone: true,
+-  imports: [RouterLink, CbButtonDirective, CbIconComponent],
++  imports: [RouterLink, CbButtonDirective, CbIconComponent, ContactoEmailComponent],
+   template: `
+     <!-- Patrón B: 2-col, izq texto + botones, der ilustración -->
+     <div class="ep-layout">
+@@ -67,8 +68,8 @@ import { AuthService } from '../../../core/services/auth.service';
+         </div>
+ 
+         <p class="ep-contact">
+-          ¿Tienes dudas? Llámanos al
+-          <a href="tel:8114239106" class="ep-phone">811 423 9106</a>
++          ¿Tienes dudas? Escríbenos a
++          <app-contacto-email />
+         </p>
+       </div>
+ 
+@@ -210,13 +211,6 @@ import { AuthService } from '../../../core/services/auth.service';
+       font-size: 13px;
+       color: var(--c-muted);
+     }
+-    .ep-phone {
+-      color: var(--c-secondary);
+-      font-weight: 600;
+-      text-decoration: none;
+-      &:hover { text-decoration: underline; }
+-    }
+-
+     /* ── Right illustration ─────────────────────────────────────── */
+     .ep-right {
+       flex: 1;
+diff --git a/autorelevo/src/app/shared/components/app-footer/app-footer.component.ts b/autorelevo/src/app/shared/components/app-footer/app-footer.component.ts
+index b20077b..dd9f05c 100644
+--- a/autorelevo/src/app/shared/components/app-footer/app-footer.component.ts
++++ b/autorelevo/src/app/shared/components/app-footer/app-footer.component.ts
+@@ -1,5 +1,6 @@
+ import { Component } from '@angular/core';
+ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
++import { CONTACTO_AUTORELEVO } from '../../constants';
+ 
+ @Component({
+   selector: 'app-footer',
+@@ -12,11 +13,7 @@ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
+           <img src="assets/logos/chubb-logo-white.svg" alt="Chubb" width="120" height="16" />
+         </a>
+         <div class="footer-links">
+-          <a href="tel:8114239106">
+-            <cb-icon iconKey="utility-phone-fill" iconSize="small"></cb-icon>
+-            811 423 9106
+-          </a>
+-          <a href="mailto:autosustituto@chubbservicios.com">
++          <a [href]="contacto.mailto">
+             <cb-icon iconKey="utility-email-stroke" iconSize="small"></cb-icon>
+             Contáctanos
+           </a>
+@@ -91,4 +88,6 @@ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
+     }
+   `],
+ })
+-export class AppFooterComponent {}
++export class AppFooterComponent {
++  protected readonly contacto = CONTACTO_AUTORELEVO;
++}
+diff --git a/autorelevo/src/app/shared/components/contacto-email/contacto-email.component.spec.ts b/autorelevo/src/app/shared/components/contacto-email/contacto-email.component.spec.ts
+new file mode 100644
+index 0000000..8e0d8d4
+--- /dev/null
++++ b/autorelevo/src/app/shared/components/contacto-email/contacto-email.component.spec.ts
+@@ -0,0 +1,29 @@
++import { TestBed } from '@angular/core/testing';
++import { ContactoEmailComponent } from './contacto-email.component';
++
++describe('ContactoEmailComponent', () => {
++  beforeEach(async () => {
++    await TestBed.configureTestingModule({
++      imports: [ContactoEmailComponent],
++    }).compileComponents();
++  });
++
++  it('muestra el enlace al correo de contacto', () => {
++    const fixture = TestBed.createComponent(ContactoEmailComponent);
++    fixture.detectChanges();
++
++    const host: HTMLElement = fixture.nativeElement;
++    const link = host.querySelector('a');
++    expect(link?.getAttribute('href')).toBe('mailto:autosustituto@chubbservicios.com');
++    expect(link?.textContent).toBe('autosustituto@chubbservicios.com');
++  });
++
++  it('aplica la clase inverso al enlace cuando se activa el input', () => {
++    const fixture = TestBed.createComponent(ContactoEmailComponent);
++    fixture.componentRef.setInput('inverso', true);
++    fixture.detectChanges();
++
++    const host: HTMLElement = fixture.nativeElement;
++    expect(host.querySelector('a')?.classList.contains('inverso')).toBe(true);
++  });
++});
+diff --git a/autorelevo/src/app/shared/components/contacto-email/contacto-email.component.ts b/autorelevo/src/app/shared/components/contacto-email/contacto-email.component.ts
+new file mode 100644
+index 0000000..17490fa
+--- /dev/null
++++ b/autorelevo/src/app/shared/components/contacto-email/contacto-email.component.ts
+@@ -0,0 +1,35 @@
++import { ChangeDetectionStrategy, Component, input } from '@angular/core';
++import { CONTACTO_AUTORELEVO } from '../../constants/contacto';
++
++/** Enlace al correo de atención de auto relevo; `inverso` para fondos oscuros. */
++@Component({
++  selector: 'app-contacto-email',
++  standalone: true,
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  template: `<a [href]="contacto.mailto" [class.inverso]="inverso()">{{ contacto.email }}</a>`,
++  styles: [`
++    :host {
++      display: inline;
++    }
++
++    a {
++      overflow-wrap: anywhere;
++      color: var(--c-secondary);
++      font-weight: 600;
++      text-decoration: none;
++    }
++
++    a:hover {
++      text-decoration: underline;
++    }
++
++    a.inverso {
++      color: inherit;
++      text-decoration: underline;
++    }
++  `],
++})
++export class ContactoEmailComponent {
++  readonly inverso = input(false);
++  protected readonly contacto = CONTACTO_AUTORELEVO;
++}
+diff --git a/autorelevo/src/app/shared/components/sidebar-layout/sidebar-layout.component.ts b/autorelevo/src/app/shared/components/sidebar-layout/sidebar-layout.component.ts
+index 7bf933a..4fa86f0 100644
+--- a/autorelevo/src/app/shared/components/sidebar-layout/sidebar-layout.component.ts
++++ b/autorelevo/src/app/shared/components/sidebar-layout/sidebar-layout.component.ts
+@@ -4,11 +4,12 @@ import { StepperComponent } from '../stepper/stepper.component';
+ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { AuthService } from '../../../core/services/auth.service';
++import { ContactoEmailComponent } from '../contacto-email/contacto-email.component';
+ 
+ @Component({
+   selector: 'app-sidebar-layout',
+   standalone: true,
+-  imports: [StepperComponent, CbIconComponent, CbButtonDirective],
++  imports: [StepperComponent, CbIconComponent, CbButtonDirective, ContactoEmailComponent],
+   template: `
+     <div class="sb-layout">
+ 
+@@ -57,7 +58,7 @@ import { AuthService } from '../../../core/services/auth.service';
+             </button>
+           }
+           <p class="sb-cancel-note">
+-            Si desea cancelar su proceso por favor llame al 811 423 9106.
++            Si desea cancelar su proceso por favor escríbanos a <app-contacto-email [inverso]="true" />.
+           </p>
+         </div>
+ 
+diff --git a/autorelevo/src/app/shared/constants/contacto.ts b/autorelevo/src/app/shared/constants/contacto.ts
+new file mode 100644
+index 0000000..9228d5e
+--- /dev/null
++++ b/autorelevo/src/app/shared/constants/contacto.ts
+@@ -0,0 +1,7 @@
++const EMAIL_AUTORELEVO = 'autosustituto@chubbservicios.com';
++
++/** Medio de contacto de atención de auto relevo que se muestra al asegurado. */
++export const CONTACTO_AUTORELEVO = {
++  email: EMAIL_AUTORELEVO,
++  mailto: `mailto:${EMAIL_AUTORELEVO}`,
++} as const;
+diff --git a/autorelevo/src/app/shared/constants/index.ts b/autorelevo/src/app/shared/constants/index.ts
+index a1c6950..ca7bb20 100644
+--- a/autorelevo/src/app/shared/constants/index.ts
++++ b/autorelevo/src/app/shared/constants/index.ts
+@@ -1,2 +1,3 @@
+ export * from './estatus-folios';
+ export * from './archivos';
++export * from './contacto';
