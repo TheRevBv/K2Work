@@ -38,7 +38,7 @@ if ($sesionPropia) {
   }
   $login = Invoke-RestMethod "$Api/tt/auth/login" -Method Post -ContentType "application/json" `
     -Body (@{ email = $correo; password = $plain } | ConvertTo-Json)
-  if (-not $login.token) { throw "Login fallido" }
+  if (-not $login.token) { throw "Login sin token (el portal pide MFA): usa -Token con el bearer del navegador" }
   $Token = $login.token
 }
 $h = @{ Authorization = "Bearer $Token" }
