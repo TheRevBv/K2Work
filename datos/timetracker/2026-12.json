@@ -1,0 +1,86 @@
+[
+ {
+  "fecha": "2026-12-01",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se corrige BUG-B8E02BBA para validar solo el tope de 20 dias de autorelevo / Se generan patches del BUG-B8E02BBA sobre la version de la VDI / Se corrige BUG-5678C0B1 para que la reservacion AVASA use el contacto capturado"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-02",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se ajusta BUG-5678C0B1 para tomar el correo del folio en la reservacion / Se generan patches 02 a 05 del BUG-5678C0B1 sobre la base de la VDI / Se prueba y documenta el refresco del correo del titular desde K2"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-03",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 8.0,
+    "descripcion": "Se atiende daily de canales / Se recupera el codigo de la version blip de App Engine para colision no concesionados / Se integra colision no concesionados a Qonect en la rama CDSEBAU-6 / Se documenta el origen y alcance de la version blip",
+    "actividad_bau": "Incidencias K2"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-04",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se sincronizan K2 y micrositio con las versiones desplegadas en dev / Se implementa en K2 el filtro de folios y siniestros por inciso de CDSNB-428 / Se implementa en micrositio la consulta del servicio por inciso de CDSNB-428"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-07",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se generan patches de CDSNB-428 y se aplican en la VDI / Se despliega CDSNB-428 en dev y se prueba con Bruno contra dev y Chubb SIT / Se diagnostica error 502 en login del micrositio tras recargar en dev / Se revierte cambio accidental de app.prod.yaml y se documentan hallazgos"
+   }
+  ]
+ }
+]
