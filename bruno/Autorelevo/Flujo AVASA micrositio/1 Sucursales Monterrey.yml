@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "https://rentalapi.staging.avasa.com.mx/2.0/locations/?country=MX&search=MONTERREY"
+  url: "https://rentalapi.staging.avasa.com.mx/2.0/locations/?country=MX&search=MONTERREY&brands=Hertz"
   headers:
     - name: "X-Api-Key"
       value: "{{process.env.AVASA_API_KEY}}"
@@ -21,7 +21,7 @@ runtime:
 
 docs:
   content: |-
-    Paso 1 del micrositio (`getSucursales`): busca por municipio y, si no hay, por estado. Guarda `avasa_location` (id) y `avasa_oag` de la primera sucursal.
+    Paso 1 del micrositio (`getSucursales`): busca por municipio y, si no hay, por estado. Guarda `avasa_location` (id) y `avasa_oag` de la primera sucursal. Filtra con `brands=Hertz` para listar solo sucursales donde hay autos Hertz.
   type: text/markdown
 
 settings:

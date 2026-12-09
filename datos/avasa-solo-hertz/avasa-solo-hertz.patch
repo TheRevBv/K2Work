@@ -15,7 +15,7 @@ index db482c8..c5a6f63 100644
 +  Firefly = 'firefly',
 +}
 diff --git a/autorelevo/src/app/core/services/avasa-api.service.ts b/autorelevo/src/app/core/services/avasa-api.service.ts
-index 317b9ed..ade1026 100644
+index 317b9ed..cab21f1 100644
 --- a/autorelevo/src/app/core/services/avasa-api.service.ts
 +++ b/autorelevo/src/app/core/services/avasa-api.service.ts
 @@ -11,9 +11,13 @@ import {
@@ -32,6 +32,15 @@ index 317b9ed..ade1026 100644
  @Injectable({ providedIn: 'root' })
  export class AvAsaApiService {
    private readonly base    = environment.avasaApiUrl;    // https://apitest.avasa.com.mx
+@@ -41,7 +45,7 @@ export class AvAsaApiService {
+    * @param country Código ISO 2 chars (ej. "MX")
+    */
+   getLocations(search?: string, country = 'MX'): Observable<AvAsaLocation[]> {
+-    const params: Record<string, string> = { country };
++    const params: Record<string, string> = { country, brands: MARCA_AVASA };
+     if (search) params['search'] = search;
+     return this.http.get<AvAsaLocation[]>(this.url('locations'), {
+       headers: this.headers,
 @@ -74,8 +78,7 @@ export class AvAsaApiService {
            // Mapea la respuesta real del API: { brands: { Thrifty: { rates: [...] }, Dollar: { rates: [...] }, Hertz: { rates: [...] } } }
            if (res.brands && typeof res.brands === 'object') {

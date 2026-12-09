@@ -410,7 +410,7 @@
    "name": "Sucursales Monterrey",
    "folder": "Flujo AVASA micrositio",
    "method": "GET",
-   "path": "https://rentalapi.staging.avasa.com.mx/2.0/locations/?country=MX&search=MONTERREY",
+   "path": "https://rentalapi.staging.avasa.com.mx/2.0/locations/?country=MX&search=MONTERREY&brands=Hertz",
    "auth": "none",
    "headers": {
     "X-Api-Key": "{{process.env.AVASA_API_KEY}}"
@@ -420,7 +420,7 @@
     "res.getBody().length > 0"
    ],
    "script": "const l = res.getBody()[0]; bru.setVar('avasa_location', String(l.id)); bru.setVar('avasa_oag', l.oag_code);",
-   "docs": "Paso 1 del micrositio (`getSucursales`): busca por municipio y, si no hay, por estado. Guarda `avasa_location` (id) y `avasa_oag` de la primera sucursal."
+   "docs": "Paso 1 del micrositio (`getSucursales`): busca por municipio y, si no hay, por estado. Guarda `avasa_location` (id) y `avasa_oag` de la primera sucursal. Filtra con `brands=Hertz` para listar solo sucursales donde hay autos Hertz."
   },
   {
    "name": "Tarifas (new-rates)",
