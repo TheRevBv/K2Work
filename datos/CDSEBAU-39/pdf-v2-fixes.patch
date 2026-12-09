@@ -1,0 +1,328 @@
+diff --git a/autorelevo/src/app/core/utils/pdf-captura.ts b/autorelevo/src/app/core/utils/pdf-captura.ts
+new file mode 100644
+index 0000000..3181ef1
+--- /dev/null
++++ b/autorelevo/src/app/core/utils/pdf-captura.ts
+@@ -0,0 +1,36 @@
++/** Captura un elemento y descarga la boleta como PDF. */
++export async function descargarElementoComoPdf(elemento: HTMLElement, folio: string | null | undefined): Promise<void> {
++  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
++
++  const canvas = await html2canvas(elemento, {
++    scale: 2,
++    useCORS: true,
++    backgroundColor: '#ffffff',
++    logging: false,
++  });
++
++  const pdf = new jsPDF('p', 'mm', 'a4');
++  const margin = 10;
++  const pageWidth = pdf.internal.pageSize.getWidth();
++  const pageHeight = pdf.internal.pageSize.getHeight();
++  const printableWidth = pageWidth - margin * 2;
++  const imageHeight = (canvas.height * printableWidth) / canvas.width;
++  const imageData = canvas.toDataURL('image/png');
++  const printableHeight = pageHeight - margin * 2;
++
++  let renderedTop = margin;
++  let remainingHeight = imageHeight;
++
++  pdf.addImage(imageData, 'PNG', margin, renderedTop, printableWidth, imageHeight, undefined, 'FAST');
++  remainingHeight -= printableHeight;
++
++  while (remainingHeight > 0) {
++    renderedTop = margin - (imageHeight - remainingHeight);
++    pdf.addPage();
++    pdf.addImage(imageData, 'PNG', margin, renderedTop, printableWidth, imageHeight, undefined, 'FAST');
++    remainingHeight -= printableHeight;
++  }
++
++  const safeFolio = (folio?.trim() || 'reservacion').replace(/[^a-zA-Z0-9-_]/g, '-').replace(/-+/g, '-');
++  pdf.save(`boleta-${safeFolio}.pdf`);
++}
+diff --git a/autorelevo/src/app/features/confirmacion/solicitud-aprobada/solicitud-aprobada.component.ts b/autorelevo/src/app/features/confirmacion/solicitud-aprobada/solicitud-aprobada.component.ts
+index 6d04049..e0b7dc1 100644
+--- a/autorelevo/src/app/features/confirmacion/solicitud-aprobada/solicitud-aprobada.component.ts
++++ b/autorelevo/src/app/features/confirmacion/solicitud-aprobada/solicitud-aprobada.component.ts
+@@ -1,8 +1,7 @@
+ import { Component, inject, ElementRef, ViewChild, signal } from '@angular/core';
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { CbIconComponent } from '@chubb/ui-components/cb-icon';
+-import html2canvas from 'html2canvas';
+-import jsPDF from 'jspdf';
++import { descargarElementoComoPdf } from '../../../core/utils/pdf-captura';
+ import { SolicitudService } from '../../../core/services/solicitud.service';
+ import { AuthService } from '../../../core/services/auth.service';
+ 
+@@ -50,7 +49,7 @@ import { AuthService } from '../../../core/services/auth.service';
+             <div class="sa-detail-row">
+               <span class="sa-detail-label">Vehículo</span>
+               <span class="sa-detail-value">
+-                {{ boleta()!.vehiculo.marca }} {{ boleta()!.vehiculo.modelo }} — {{ boleta()!.vehiculo.color }}
++                {{ boleta()!.vehiculo.marca }} {{ boleta()!.vehiculo.modelo }}
+               </span>
+             </div>
+           </div>
+@@ -62,6 +61,9 @@ import { AuthService } from '../../../core/services/auth.service';
+ 
+         </div>
+ 
++        @if (pdfError()) {
++          <p class="pdf-error" role="alert">{{ pdfError() }}</p>
++        }
+         <div class="sa-actions">
+           @if (puedeDescargarPdf()) {
+             <button
+@@ -202,6 +204,8 @@ import { AuthService } from '../../../core/services/auth.service';
+       line-height: 1.6;
+     }
+ 
++    .pdf-error { color: var(--c-error); font-size: 13px; margin: 0 0 8px; }
++
+     .sa-actions {
+       display: flex;
+       gap: 12px;
+@@ -253,6 +257,7 @@ export class SolicitudAprobadaComponent {
+ 
+   protected boleta = this.solicitudSvc.boleta;
+   protected isGeneratingPdf = signal(false);
++  protected pdfError = signal<string | null>(null);
+ 
+   protected puedeDescargarPdf(): boolean {
+     return !!this.boleta()?.numReservacion?.trim();
+@@ -263,40 +268,13 @@ export class SolicitudAprobadaComponent {
+     const target = this.pdfContent?.nativeElement;
+     if (!target) return;
+ 
++    this.pdfError.set(null);
+     this.isGeneratingPdf.set(true);
+     try {
+-      const canvas = await html2canvas(target, {
+-        scale: 2,
+-        useCORS: true,
+-        backgroundColor: '#ffffff',
+-        logging: false,
+-      });
+-
+-      const pdf = new jsPDF('p', 'mm', 'a4');
+-      const margin = 10;
+-      const pageWidth = pdf.internal.pageSize.getWidth();
+-      const pageHeight = pdf.internal.pageSize.getHeight();
+-      const printableWidth = pageWidth - margin * 2;
+-      const imageHeight = (canvas.height * printableWidth) / canvas.width;
+-      const imageData = canvas.toDataURL('image/png');
+-      const printableHeight = pageHeight - margin * 2;
+-
+-      let renderedTop = margin;
+-      let remainingHeight = imageHeight;
+-
+-      pdf.addImage(imageData, 'PNG', margin, renderedTop, printableWidth, imageHeight, undefined, 'FAST');
+-      remainingHeight -= printableHeight;
+-
+-      while (remainingHeight > 0) {
+-        renderedTop = margin - (imageHeight - remainingHeight);
+-        pdf.addPage();
+-        pdf.addImage(imageData, 'PNG', margin, renderedTop, printableWidth, imageHeight, undefined, 'FAST');
+-        remainingHeight -= printableHeight;
+-      }
+-
+-      const folio = this.boleta()?.folio?.trim() || 'reservacion';
+-      const safeFolio = folio.replace(/[^a-zA-Z0-9-_]/g, '-').replace(/-+/g, '-');
+-      pdf.save(`boleta-${safeFolio}.pdf`);
++      await descargarElementoComoPdf(target, this.boleta()?.folio);
++    } catch (error) {
++      console.error(error);
++      this.pdfError.set('No pudimos generar el PDF. Intenta de nuevo.');
+     } finally {
+       this.isGeneratingPdf.set(false);
+     }
+diff --git a/autorelevo/src/app/features/estado/estado-solicitud/estado-solicitud.component.ts b/autorelevo/src/app/features/estado/estado-solicitud/estado-solicitud.component.ts
+index 2cffd96..5263ff6 100644
+--- a/autorelevo/src/app/features/estado/estado-solicitud/estado-solicitud.component.ts
++++ b/autorelevo/src/app/features/estado/estado-solicitud/estado-solicitud.component.ts
+@@ -1,7 +1,6 @@
+ import { Component, inject, computed, OnInit, signal, ElementRef, ViewChild } from '@angular/core';
+ import { Router } from '@angular/router';
+-import html2canvas from 'html2canvas';
+-import jsPDF from 'jspdf';
++import { descargarElementoComoPdf } from '../../../core/utils/pdf-captura';
+ import { SolicitudService } from '../../../core/services/solicitud.service';
+ import { K2ApiService, K2TicketResponse } from '../../../core/services/k2-api.service';
+ import { AvAsaApiService } from '../../../core/services/avasa-api.service';
+@@ -31,7 +30,6 @@ import { parseDateTimeFlexible } from '../../../core/utils/date-time';
+     >
+       <div class="es-content">
+ 
+-        <div #pdfContent>
+ 
+         <div class="es-header">
+           <p class="es-step-label">Estado de tu solicitud</p>
+@@ -62,39 +60,39 @@ import { parseDateTimeFlexible } from '../../../core/utils/date-time';
+         </div>
+ 
+         @if (esVistaRobustaFinal()) {
+-          <div class="es-info-block es-info-block--final">
+-            <div class="es-final-header">
+-              <h3 class="es-final-title">Vehículo de sustitución solicitado</h3>
+-              <span class="es-final-badge">Confirmado</span>
+-            </div>
+-            <div class="es-final-grid">
+-              <div class="es-field"><span class="es-fl">Número de folio</span><span class="es-fv">{{ folio()?.folio ?? '—' }}</span></div>
+-              <div class="es-field"><span class="es-fl">Motivo</span><span class="es-fv">{{ motivoLabel() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Número de reservación</span><span class="es-fv">{{ numeroReservacion() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Categoría del vehículo</span><span class="es-fv">{{ categoriaVehiculo() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Modelo asignado</span><span class="es-fv">{{ modeloAsignado() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Año / Color</span><span class="es-fv">{{ anioColor() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Placas</span><span class="es-fv">—</span></div>
+-              <div class="es-field"><span class="es-fl">Total días asignados</span><span class="es-fv">{{ totalDiasAsignados() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Sucursal</span><span class="es-fv">{{ sucursalAsignada() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Fecha de solicitud</span><span class="es-fv">{{ fechaSolicitudDetallada() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Actualizado</span><span class="es-fv">{{ fechaActualizacionDetallada() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Fecha de entrega</span><span class="es-fv es-fv--success">{{ fechaEntregaDetallada() }}</span></div>
+-              <div class="es-field"><span class="es-fl">Fecha de devolución</span><span class="es-fv es-fv--error">{{ fechaDevolucionDetallada() }}</span></div>
++          <div #pdfContent>
++            <div class="es-info-block es-info-block--final">
++              <div class="es-final-header">
++                <h3 class="es-final-title">Vehículo de sustitución solicitado</h3>
++                <span class="es-final-badge">Confirmado</span>
++              </div>
++              <div class="es-final-grid">
++                <div class="es-field"><span class="es-fl">Número de folio</span><span class="es-fv">{{ folio()?.folio ?? '—' }}</span></div>
++                <div class="es-field"><span class="es-fl">Motivo</span><span class="es-fv">{{ motivoLabel() }}</span></div>
++                <div class="es-field"><span class="es-fl">Número de reservación</span><span class="es-fv">{{ numeroReservacion() }}</span></div>
++                <div class="es-field"><span class="es-fl">Categoría del vehículo</span><span class="es-fv">{{ categoriaVehiculo() }}</span></div>
++                <div class="es-field"><span class="es-fl">Modelo asignado</span><span class="es-fv">{{ modeloAsignado() }}</span></div>
++                <div class="es-field"><span class="es-fl">Total días asignados</span><span class="es-fv">{{ totalDiasAsignados() }}</span></div>
++                <div class="es-field"><span class="es-fl">Sucursal</span><span class="es-fv">{{ sucursalAsignada() }}</span></div>
++                <div class="es-field"><span class="es-fl">Fecha de solicitud</span><span class="es-fv">{{ fechaSolicitudDetallada() }}</span></div>
++                <div class="es-field"><span class="es-fl">Actualizado</span><span class="es-fv">{{ fechaActualizacionDetallada() }}</span></div>
++                <div class="es-field"><span class="es-fl">Fecha de entrega</span><span class="es-fv es-fv--success">{{ fechaEntregaDetallada() }}</span></div>
++                <div class="es-field"><span class="es-fl">Fecha de devolución</span><span class="es-fv es-fv--error">{{ fechaDevolucionDetallada() }}</span></div>
++              </div>
+             </div>
+-          </div>
+ 
+-          <div class="es-info-block es-info-block--final">
+-            <h3 class="es-final-title">Datos del asegurado</h3>
+-            <div class="es-final-grid">
+-              <div class="es-field"><span class="es-fl">Nombre</span><span class="es-fv">{{ session()?.primerNombre ?? '—' }}</span></div>
+-              <div class="es-field"><span class="es-fl">Primer apellido</span><span class="es-fv">{{ session()?.apellidoPaterno ?? '—' }}</span></div>
+-              <div class="es-field"><span class="es-fl">Segundo apellido</span><span class="es-fv">{{ session()?.apellidoMaterno ?? '—' }}</span></div>
+-              <div class="es-field"><span class="es-fl">Teléfono</span><span class="es-fv">{{ session()?.telefono ?? '—' }}</span></div>
+-              <div class="es-field"><span class="es-fl">Correo electrónico</span><span class="es-fv">{{ session()?.email ?? '—' }}</span></div>
+-              <div class="es-field"><span class="es-fl">Municipio / Alcaldía</span><span class="es-fv">{{ session()?.municipio ?? '—' }}</span></div>
+-              <div class="es-field"><span class="es-fl">Estado</span><span class="es-fv">{{ session()?.estado ?? '—' }}</span></div>
+-              <div class="es-field"><span class="es-fl">Código postal</span><span class="es-fv">{{ session()?.codigoPostal ?? '—' }}</span></div>
++            <div class="es-info-block es-info-block--final">
++              <h3 class="es-final-title">Datos del asegurado</h3>
++              <div class="es-final-grid">
++                <div class="es-field"><span class="es-fl">Nombre</span><span class="es-fv">{{ session()?.primerNombre ?? '—' }}</span></div>
++                <div class="es-field"><span class="es-fl">Primer apellido</span><span class="es-fv">{{ session()?.apellidoPaterno ?? '—' }}</span></div>
++                <div class="es-field"><span class="es-fl">Segundo apellido</span><span class="es-fv">{{ session()?.apellidoMaterno ?? '—' }}</span></div>
++                <div class="es-field"><span class="es-fl">Teléfono</span><span class="es-fv">{{ session()?.telefono ?? '—' }}</span></div>
++                <div class="es-field"><span class="es-fl">Correo electrónico</span><span class="es-fv">{{ session()?.email ?? '—' }}</span></div>
++                <div class="es-field"><span class="es-fl">Municipio / Alcaldía</span><span class="es-fv">{{ session()?.municipio ?? '—' }}</span></div>
++                <div class="es-field"><span class="es-fl">Estado</span><span class="es-fv">{{ session()?.estado ?? '—' }}</span></div>
++                <div class="es-field"><span class="es-fl">Código postal</span><span class="es-fv">{{ session()?.codigoPostal ?? '—' }}</span></div>
++              </div>
+             </div>
+           </div>
+ 
+@@ -169,8 +167,10 @@ import { parseDateTimeFlexible } from '../../../core/utils/date-time';
+             Ya tienes el folio {{ folio()?.folio }} en proceso. Podrás iniciar otra solicitud cuando se cierre.
+           </p>
+         }
+-        </div>
+ 
++        @if (pdfError()) {
++          <p class="pdf-error" role="alert">{{ pdfError() }}</p>
++        }
+         <div class="es-actions">
+           @if (puedeDescargarPdf()) {
+             <button
+@@ -303,6 +303,8 @@ import { parseDateTimeFlexible } from '../../../core/utils/date-time';
+       color: var(--c-text-secondary, #555);
+     }
+ 
++    .pdf-error { color: var(--c-error); font-size: 13px; margin: 0 0 8px; }
++
+     .es-actions {
+       display: flex; gap: 12px; justify-content: flex-end;
+       padding-top: 24px; border-top: 1px solid var(--c-border);
+@@ -329,6 +331,7 @@ export class EstadoSolicitudComponent implements OnInit {
+   protected ticketDetalle = signal<K2TicketResponse | null>(null);
+   protected reservacionAvasa = signal<AvAsaConsultaResponse | null>(null);
+   protected isGeneratingPdf = signal(false);
++  protected pdfError = signal<string | null>(null);
+   protected esVistaRobustaFinal = computed(() => this.tieneVehiculoAsignado(this.folio()));
+   /** PRD: no se crea otro folio mientras exista uno en proceso; el folio en estado solo se carga si K2 lo reporta abierto. */
+   protected folioActivo = computed(() => {
+@@ -534,7 +537,7 @@ export class EstadoSolicitudComponent implements OnInit {
+   }
+ 
+   protected puedeDescargarPdf(): boolean {
+-    return this.numeroReservacion() !== '—';
++    return this.esVistaRobustaFinal() && !!(this.reservacionAvasa()?.reservationNumber ?? this.boleta()?.numReservacion ?? this.folio()?.numReservacion)?.trim();
+   }
+ 
+   protected async descargarPdf(): Promise<void> {
+@@ -542,40 +545,13 @@ export class EstadoSolicitudComponent implements OnInit {
+     const target = this.pdfContent?.nativeElement;
+     if (!target) return;
+ 
++    this.pdfError.set(null);
+     this.isGeneratingPdf.set(true);
+     try {
+-      const canvas = await html2canvas(target, {
+-        scale: 2,
+-        useCORS: true,
+-        backgroundColor: '#ffffff',
+-        logging: false,
+-      });
+-
+-      const pdf = new jsPDF('p', 'mm', 'a4');
+-      const margin = 10;
+-      const pageWidth = pdf.internal.pageSize.getWidth();
+-      const pageHeight = pdf.internal.pageSize.getHeight();
+-      const printableWidth = pageWidth - margin * 2;
+-      const imageHeight = (canvas.height * printableWidth) / canvas.width;
+-      const imageData = canvas.toDataURL('image/png');
+-      const printableHeight = pageHeight - margin * 2;
+-
+-      let renderedTop = margin;
+-      let remainingHeight = imageHeight;
+-
+-      pdf.addImage(imageData, 'PNG', margin, renderedTop, printableWidth, imageHeight, undefined, 'FAST');
+-      remainingHeight -= printableHeight;
+-
+-      while (remainingHeight > 0) {
+-        renderedTop = margin - (imageHeight - remainingHeight);
+-        pdf.addPage();
+-        pdf.addImage(imageData, 'PNG', margin, renderedTop, printableWidth, imageHeight, undefined, 'FAST');
+-        remainingHeight -= printableHeight;
+-      }
+-
+-      const folio = this.folio()?.folio?.trim() || 'reservacion';
+-      const safeFolio = folio.replace(/[^a-zA-Z0-9-_]/g, '-').replace(/-+/g, '-');
+-      pdf.save(`boleta-${safeFolio}.pdf`);
++      await descargarElementoComoPdf(target, this.folio()?.folio);
++    } catch (error) {
++      console.error(error);
++      this.pdfError.set('No pudimos generar el PDF. Intenta de nuevo.');
+     } finally {
+       this.isGeneratingPdf.set(false);
+     }
+@@ -611,13 +587,6 @@ export class EstadoSolicitudComponent implements OnInit {
+     return this.ticketDetalle()?.VehiculoAsignado?.[0]?.modelo_vehiculo ?? '—';
+   }
+ 
+-  protected anioColor(): string {
+-    const anio = this.boleta()?.vehiculo?.anio;
+-    const color = this.boleta()?.vehiculo?.color;
+-    if (!anio && !color) return '—';
+-    return `${anio ?? '—'} - ${color ?? '—'}`;
+-  }
+-
+   protected categoriaVehiculo(): string {
+     const categoriaBoleta = this.boleta()?.vehiculo?.categoria;
+     if (categoriaBoleta) return categoriaBoleta;
