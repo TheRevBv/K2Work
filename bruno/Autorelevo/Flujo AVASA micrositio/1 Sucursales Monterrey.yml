@@ -1,0 +1,32 @@
+info:
+  name: "Sucursales Monterrey"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "https://rentalapi.staging.avasa.com.mx/2.0/locations/?country=MX&search=MONTERREY"
+  headers:
+    - name: "X-Api-Key"
+      value: "{{process.env.AVASA_API_KEY}}"
+  auth: none
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const l = res.getBody()[0]; bru.setVar('avasa_location', String(l.id)); bru.setVar('avasa_oag', l.oag_code);
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().length > 0", () => expect(res.getBody().length > 0).to.be.true);
+
+docs:
+  content: |-
+    Paso 1 del micrositio (`getSucursales`): busca por municipio y, si no hay, por estado. Guarda `avasa_location` (id) y `avasa_oag` de la primera sucursal.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -41,6 +41,12 @@ request:
       value: "2"
     - name: num_asegurado
       value: "18645334"
+    - name: avasa_pick_date
+      value: "2026-12-15"
+    - name: avasa_return_date
+      value: "2026-12-18"
+    - name: avasa_corp_rate_id
+      value: CHUBBPAS
 
 docs:
   content: |-
@@ -62,6 +68,9 @@ docs:
 
     ## API AVASA
     Requiere `AVASA_API_KEY` en `~/.config/k2work/bruno/k2.env`.
+
+    ## Flujo AVASA micrositio
+    Mismo orden que el micrositio contra staging de AVASA (`rentalapi.staging.avasa.com.mx/2.0`): sucursales → tarifas `new-rates` (solo Hertz) → crear → consultar → cancelar. Requiere `AVASA_API_KEY` en `k2.env`; `avasa_corp_rate_id` = CHUBBPAS. Ajusta `avasa_pick_date`/`avasa_return_date` a fechas futuras. El paso 3 crea una reservación real y manda correo; corre siempre el 5.
   type: text/markdown
 bundled: false
 extensions:

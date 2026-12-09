@@ -1,0 +1,45 @@
+info:
+  name: "Tarifas (new-rates)"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "https://rentalapi.staging.avasa.com.mx/2.0/new-rates/"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+    - name: "X-Api-Key"
+      value: "{{process.env.AVASA_API_KEY}}"
+  body:
+    type: json
+    data: |-
+      {
+        "pickup_date": "{{avasa_pick_date}}",
+        "pickup_time": "09:00",
+        "return_date": "{{avasa_return_date}}",
+        "return_time": "09:00",
+        "pickup_location": "{{avasa_oag}}",
+        "return_location": "{{avasa_oag}}"
+      }
+  auth: none
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const brands = res.getBody().brands || {}; const hertz = Object.entries(brands).find(([m]) => m.toLowerCase() === 'hertz'); console.log('Marcas:', Object.keys(brands)); const r = hertz && (hertz[1].rates || [])[0]; if (r) { bru.setVar('avasa_rate_id', String(r.rateId)); bru.setVar('avasa_car_class', String(r.class ?? r.carClass ?? r.rateCode ?? '')); bru.setVar('avasa_pick_location', String(r.pickup_location ?? r.pickupLocation ?? bru.getVar('avasa_location'))); }
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("Object.keys(res.getBody().brands || {}).some(m => m.toLowerCase() === 'hertz')", () => expect(Object.keys(res.getBody().brands || {}).some(m => m.toLowerCase() === 'hertz')).to.be.true);
+
+docs:
+  content: |-
+    Paso 2 (`getVehiculos` → `getRates`). La respuesta 2.0 agrupa por marca en `brands`; el micrositio solo muestra **Hertz** (`MARCA_AVASA`). El script imprime las marcas que llegaron y guarda la primera tarifa Hertz (`avasa_rate_id`, `avasa_car_class`, `avasa_pick_location`).
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

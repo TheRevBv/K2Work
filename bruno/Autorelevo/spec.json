@@ -12,9 +12,12 @@
   "numero_poliza": "",
   "inciso_a": "1",
   "inciso_b": "2",
-  "num_asegurado": ""
+  "num_asegurado": "",
+  "avasa_pick_date": "2026-12-15",
+  "avasa_return_date": "2026-12-18",
+  "avasa_corp_rate_id": "CHUBBPAS"
  },
- "docs": "Colección única de Autorelevo. `baseUrl` = dev; para el importador sin desplegar cámbialo a `http://127.0.0.1:8080`.\n\n## Importador AVASA\nImportador genérico de K2 (`POST /api/importador/{layout}`, `GET /api/importador/layouts`). Rama `feat/autorelevo-reporte-avasa`; correr el apiserver local (apunta a dev por el proxy 3307).\n\nArchivos sintéticos en `archivos/` (contratos `ZZB*`, sin datos reales). El caso feliz **escribe en dev**: limpiar con `bin/k2-sql dev -f bruno/Autorelevo/limpiar.sql --commit` (requiere confirmación).\n\nEl 403 usa la carpeta *Sin rol*: define `K2_USER_SIN_ROL` y `K2_PASS_SIN_ROL` en `~/.config/k2work/bruno/k2.env` con un usuario sin rol admin/supervisor.\n\nErrores: `{\"error\": {\"data\": [...], \"detail\": ..., \"total_errores\": N}}`.\n\n## Servicio autorizado\nBUG-0FCE5E2C: al autorizar (`POST /api/v1/boleta-informativa/auto-relevo/tickets/{id}/autorizacion`) y pasar a 'Servicio autorizado' se envía 'AUTO RELEVO - Servicio autorizado' al correo del titular con el link al micrositio.\n\nAntes de correr: pon en `ticket_id` un folio en 'Documentación completa en espera de autorización' con TU correo como titular, y en `ticket_rechazo` otro folio en ese mismo estatus. **Escribe en dev.**\n\n## API AVASA\nRequiere `AVASA_API_KEY` en `~/.config/k2work/bruno/k2.env`.\n\n## Incisos (CDSNB-428)\nLogin y folios por inciso. Llena `prefijo`, `numero_poliza`, `num_asegurado` y los dos incisos con una flotilla de SIT; correr en orden. Requiere el backend de la rama `CDSEBAU-428-CDSNB` (desplegado o `baseUrl` = `http://127.0.0.1:8080`). No crea folios ni envía OTP; el login solo guarda el contexto en Redis. Sin folios K2 responde 400 `Sin resultados`, que aquí es válido.",
+ "docs": "Colección única de Autorelevo. `baseUrl` = dev; para el importador sin desplegar cámbialo a `http://127.0.0.1:8080`.\n\n## Importador AVASA\nImportador genérico de K2 (`POST /api/importador/{layout}`, `GET /api/importador/layouts`). Rama `feat/autorelevo-reporte-avasa`; correr el apiserver local (apunta a dev por el proxy 3307).\n\nArchivos sintéticos en `archivos/` (contratos `ZZB*`, sin datos reales). El caso feliz **escribe en dev**: limpiar con `bin/k2-sql dev -f bruno/Autorelevo/limpiar.sql --commit` (requiere confirmación).\n\nEl 403 usa la carpeta *Sin rol*: define `K2_USER_SIN_ROL` y `K2_PASS_SIN_ROL` en `~/.config/k2work/bruno/k2.env` con un usuario sin rol admin/supervisor.\n\nErrores: `{\"error\": {\"data\": [...], \"detail\": ..., \"total_errores\": N}}`.\n\n## Servicio autorizado\nBUG-0FCE5E2C: al autorizar (`POST /api/v1/boleta-informativa/auto-relevo/tickets/{id}/autorizacion`) y pasar a 'Servicio autorizado' se envía 'AUTO RELEVO - Servicio autorizado' al correo del titular con el link al micrositio.\n\nAntes de correr: pon en `ticket_id` un folio en 'Documentación completa en espera de autorización' con TU correo como titular, y en `ticket_rechazo` otro folio en ese mismo estatus. **Escribe en dev.**\n\n## API AVASA\nRequiere `AVASA_API_KEY` en `~/.config/k2work/bruno/k2.env`.\n\n## Incisos (CDSNB-428)\nLogin y folios por inciso. Llena `prefijo`, `numero_poliza`, `num_asegurado` y los dos incisos con una flotilla de SIT; correr en orden. Requiere el backend de la rama `CDSEBAU-428-CDSNB` (desplegado o `baseUrl` = `http://127.0.0.1:8080`). No crea folios ni envía OTP; el login solo guarda el contexto en Redis. Sin folios K2 responde 400 `Sin resultados`, que aquí es válido.\n\n## Flujo AVASA micrositio\nMismo orden que el micrositio contra staging de AVASA (`rentalapi.staging.avasa.com.mx/2.0`): sucursales → tarifas `new-rates` (solo Hertz) → crear → consultar → cancelar. Requiere `AVASA_API_KEY` en `k2.env`; `avasa_corp_rate_id` = CHUBBPAS. Ajusta `avasa_pick_date`/`avasa_return_date` a fechas futuras. El paso 3 crea una reservación real y manda correo; corre siempre el 5.",
  "defaults": {
   "method": "GET",
   "path": "/api",
@@ -402,6 +405,106 @@
     "[...bru.getVar(\"folios_a\"), ...bru.getVar(\"folios_b\")].every((id) => ids.includes(id))"
    ],
    "docs": "Sin inciso: todos, incluidos los viejos sin inciso guardado (hasta 100)."
+  },
+  {
+   "name": "Sucursales Monterrey",
+   "folder": "Flujo AVASA micrositio",
+   "method": "GET",
+   "path": "https://rentalapi.staging.avasa.com.mx/2.0/locations/?country=MX&search=MONTERREY",
+   "auth": "none",
+   "headers": {
+    "X-Api-Key": "{{process.env.AVASA_API_KEY}}"
+   },
+   "tests": [
+    "res.getStatus() === 200",
+    "res.getBody().length > 0"
+   ],
+   "script": "const l = res.getBody()[0]; bru.setVar('avasa_location', String(l.id)); bru.setVar('avasa_oag', l.oag_code);",
+   "docs": "Paso 1 del micrositio (`getSucursales`): busca por municipio y, si no hay, por estado. Guarda `avasa_location` (id) y `avasa_oag` de la primera sucursal."
+  },
+  {
+   "name": "Tarifas (new-rates)",
+   "folder": "Flujo AVASA micrositio",
+   "method": "POST",
+   "path": "https://rentalapi.staging.avasa.com.mx/2.0/new-rates/",
+   "auth": "none",
+   "headers": {
+    "X-Api-Key": "{{process.env.AVASA_API_KEY}}"
+   },
+   "body": {
+    "pickup_date": "{{avasa_pick_date}}",
+    "pickup_time": "09:00",
+    "return_date": "{{avasa_return_date}}",
+    "return_time": "09:00",
+    "pickup_location": "{{avasa_oag}}",
+    "return_location": "{{avasa_oag}}"
+   },
+   "tests": [
+    "res.getStatus() === 200",
+    "Object.keys(res.getBody().brands || {}).some(m => m.toLowerCase() === 'hertz')"
+   ],
+   "script": "const brands = res.getBody().brands || {}; const hertz = Object.entries(brands).find(([m]) => m.toLowerCase() === 'hertz'); console.log('Marcas:', Object.keys(brands)); const r = hertz && (hertz[1].rates || [])[0]; if (r) { bru.setVar('avasa_rate_id', String(r.rateId)); bru.setVar('avasa_car_class', String(r.class ?? r.carClass ?? r.rateCode ?? '')); bru.setVar('avasa_pick_location', String(r.pickup_location ?? r.pickupLocation ?? bru.getVar('avasa_location'))); }",
+   "docs": "Paso 2 (`getVehiculos` → `getRates`). La respuesta 2.0 agrupa por marca en `brands`; el micrositio solo muestra **Hertz** (`MARCA_AVASA`). El script imprime las marcas que llegaron y guarda la primera tarifa Hertz (`avasa_rate_id`, `avasa_car_class`, `avasa_pick_location`)."
+  },
+  {
+   "name": "Crear reservación",
+   "folder": "Flujo AVASA micrositio",
+   "method": "POST",
+   "path": "https://rentalapi.staging.avasa.com.mx/2.0/reservation",
+   "auth": "none",
+   "headers": {
+    "X-Api-Key": "{{process.env.AVASA_API_KEY}}"
+   },
+   "body": {
+    "pickDate": "{{avasa_pick_date}}",
+    "pickTime": "09:00",
+    "returnDate": "{{avasa_return_date}}",
+    "returnTime": "09:00",
+    "pickLocation": "{{avasa_pick_location}}",
+    "returnLocation": "{{avasa_pick_location}}",
+    "rateId": "{{avasa_rate_id}}",
+    "carClass": "{{avasa_car_class}}",
+    "firstName": "Prueba",
+    "lastName": "Autorelevo QA",
+    "email": "{{user}}",
+    "cellPhone": "5500000000",
+    "corpRateId": "{{avasa_corp_rate_id}}",
+    "send_mail": true,
+    "lang": "es"
+   },
+   "tests": [
+    "res.getStatus() === 200",
+    "!!res.getBody().reservationNumber"
+   ],
+   "script": "bru.setVar('avasa_reservation', res.getBody().reservationNumber);",
+   "docs": "Paso 3 (`crearReservacion`). **Crea una reservación real en staging de AVASA y manda correo a `{{user}}`**; cancélala con el paso 5. El micrositio siempre fuerza `send_mail: true` y el `corpRateId` del ambiente (`avasa_corp_rate_id`). Si falla con el location de la tarifa, el micrositio reintenta con el id de la sucursal (`avasa_location`)."
+  },
+  {
+   "name": "Consultar reservación",
+   "folder": "Flujo AVASA micrositio",
+   "method": "GET",
+   "path": "https://rentalapi.staging.avasa.com.mx/2.0/reservation?reservationNumber={{avasa_reservation}}",
+   "auth": "none",
+   "headers": {
+    "X-Api-Key": "{{process.env.AVASA_API_KEY}}"
+   },
+   "docs": "Paso 4 (`consultarReservacion`): de aquí salen los datos del voucher/boleta (CDSEBAU-39)."
+  },
+  {
+   "name": "Cancelar reservación",
+   "folder": "Flujo AVASA micrositio",
+   "method": "DELETE",
+   "path": "https://rentalapi.staging.avasa.com.mx/2.0/reservation",
+   "auth": "none",
+   "headers": {
+    "X-Api-Key": "{{process.env.AVASA_API_KEY}}"
+   },
+   "body": {
+    "reservationNumber": "{{avasa_reservation}}",
+    "send_mail": "true",
+    "lang": "es"
+   },
+   "docs": "Paso 5 (`cancelarReservacion`): limpia la reservación del paso 3."
   }
  ]
 }

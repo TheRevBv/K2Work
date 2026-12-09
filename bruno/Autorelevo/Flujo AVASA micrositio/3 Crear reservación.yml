@@ -1,0 +1,54 @@
+info:
+  name: "Crear reservación"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "https://rentalapi.staging.avasa.com.mx/2.0/reservation"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+    - name: "X-Api-Key"
+      value: "{{process.env.AVASA_API_KEY}}"
+  body:
+    type: json
+    data: |-
+      {
+        "pickDate": "{{avasa_pick_date}}",
+        "pickTime": "09:00",
+        "returnDate": "{{avasa_return_date}}",
+        "returnTime": "09:00",
+        "pickLocation": "{{avasa_pick_location}}",
+        "returnLocation": "{{avasa_pick_location}}",
+        "rateId": "{{avasa_rate_id}}",
+        "carClass": "{{avasa_car_class}}",
+        "firstName": "Prueba",
+        "lastName": "Autorelevo QA",
+        "email": "{{user}}",
+        "cellPhone": "5500000000",
+        "corpRateId": "{{avasa_corp_rate_id}}",
+        "send_mail": true,
+        "lang": "es"
+      }
+  auth: none
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        bru.setVar('avasa_reservation', res.getBody().reservationNumber);
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("!!res.getBody().reservationNumber", () => expect(!!res.getBody().reservationNumber).to.be.true);
+
+docs:
+  content: |-
+    Paso 3 (`crearReservacion`). **Crea una reservación real en staging de AVASA y manda correo a `{{user}}`**; cancélala con el paso 5. El micrositio siempre fuerza `send_mail: true` y el `corpRateId` del ambiente (`avasa_corp_rate_id`). Si falla con el location de la tarifa, el micrositio reintenta con el id de la sucursal (`avasa_location`).
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

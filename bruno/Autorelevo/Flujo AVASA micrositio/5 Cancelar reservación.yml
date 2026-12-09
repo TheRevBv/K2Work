@@ -1,0 +1,40 @@
+info:
+  name: "Cancelar reservación"
+  type: http
+  seq: 5
+
+http:
+  method: DELETE
+  url: "https://rentalapi.staging.avasa.com.mx/2.0/reservation"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+    - name: "X-Api-Key"
+      value: "{{process.env.AVASA_API_KEY}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reservationNumber": "{{avasa_reservation}}",
+        "send_mail": "true",
+        "lang": "es"
+      }
+  auth: none
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+
+docs:
+  content: |-
+    Paso 5 (`cancelarReservacion`): limpia la reservación del paso 3.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
