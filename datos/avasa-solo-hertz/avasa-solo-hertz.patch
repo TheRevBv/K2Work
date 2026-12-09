@@ -1,0 +1,67 @@
+diff --git a/autorelevo/src/app/core/models/index.ts b/autorelevo/src/app/core/models/index.ts
+index db482c8..c5a6f63 100644
+--- a/autorelevo/src/app/core/models/index.ts
++++ b/autorelevo/src/app/core/models/index.ts
+@@ -290,3 +290,11 @@ export interface AvAsaConsultaResponse {
+   charges:   { total: string; currencyCode: string; [key: string]: unknown };
+   payment?:  { [key: string]: unknown };
+ }
++
++/** Marcas de renta que devuelve AVASA en `brands` (la llave puede venir en cualquier capitalización). */
++export enum AvasaMarca {
++  Hertz   = 'hertz',
++  Dollar  = 'dollar',
++  Thrifty = 'thrifty',
++  Firefly = 'firefly',
++}
+diff --git a/autorelevo/src/app/core/services/avasa-api.service.ts b/autorelevo/src/app/core/services/avasa-api.service.ts
+index 317b9ed..ade1026 100644
+--- a/autorelevo/src/app/core/services/avasa-api.service.ts
++++ b/autorelevo/src/app/core/services/avasa-api.service.ts
+@@ -11,9 +11,13 @@ import {
+   Folio,
+   Sucursal,
+   Vehiculo,
++  AvasaMarca,
+ } from '../models';
+ import { environment } from '../../../environments/environment';
+ 
++/** Única marca con la que opera el micrositio. */
++const MARCA_AVASA = AvasaMarca.Hertz;
++
+ @Injectable({ providedIn: 'root' })
+ export class AvAsaApiService {
+   private readonly base    = environment.avasaApiUrl;    // https://apitest.avasa.com.mx
+@@ -74,8 +78,7 @@ export class AvAsaApiService {
+           // Mapea la respuesta real del API: { brands: { Thrifty: { rates: [...] }, Dollar: { rates: [...] }, Hertz: { rates: [...] } } }
+           if (res.brands && typeof res.brands === 'object') {
+             // Nueva estructura con brands
+-            return Object.values(res.brands)
+-              .flatMap((brand: any) => brand.rates || [])
++            return this.tarifasDeMarca(res.brands, (brand) => brand.rates)
+               .map((rate: any) => ({
+                 pickup_location: String(
+                   rate.pickup_location ??
+@@ -130,7 +133,7 @@ export class AvAsaApiService {
+               })) as AvAsaRate[];
+           } else if (res.rates?.pay_on_pickup) {
+             // Estructura antigua: aplana todas las marcas de pay_on_pickup
+-            return Object.values(res.rates.pay_on_pickup).flat() as AvAsaRate[];
++            return this.tarifasDeMarca(res.rates.pay_on_pickup, (tarifas) => tarifas) as AvAsaRate[];
+           }
+           return [];
+         })
+@@ -248,6 +251,13 @@ export class AvAsaApiService {
+     }).pipe(delay(500));
+   }
+ 
++  /** Tarifas de la marca con la que opera el micrositio, de una respuesta agrupada por marca. */
++  private tarifasDeMarca(porMarca: Record<string, any>, extraer: (valor: any) => any[]): any[] {
++    return Object.entries(porMarca)
++      .filter(([marca]) => marca.toLowerCase() === MARCA_AVASA)
++      .flatMap(([, valor]) => extraer(valor) ?? []);
++  }
++
+   /**
+    * Adapter: obtiene tarifas/vehículos disponibles para la sucursal dada.
+    * Espera las fechas de recogida y devolución además de la sucursal.
