@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "https://rentalapi.staging.avasa.com.mx/2.0/reservation?reservationNumber={{avasa_reservation}}"
+  url: "https://rentalapi.staging.avasa.com.mx/2.0/reservation/?reservationNumber={{avasa_reservation}}"
   headers:
     - name: "X-Api-Key"
       value: "{{process.env.AVASA_API_KEY}}"

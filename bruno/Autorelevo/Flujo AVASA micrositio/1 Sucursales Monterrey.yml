@@ -15,7 +15,7 @@ runtime:
   scripts:
     - type: after-response
       code: |-
-        const l = res.getBody()[0]; bru.setVar('avasa_location', String(l.id)); bru.setVar('avasa_oag', l.oag_code);
+        const l = res.getBody()[0]; bru.setVar('avasa_location', String(l.id)); bru.setVar('avasa_oag', l.oag_code); bru.setVar('avasa_office', l.thermeon_codes.hertz);
         test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
         test("res.getBody().length > 0", () => expect(res.getBody().length > 0).to.be.true);
 

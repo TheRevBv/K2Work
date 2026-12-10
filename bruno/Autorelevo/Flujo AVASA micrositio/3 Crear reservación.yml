@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "https://rentalapi.staging.avasa.com.mx/2.0/reservation"
+  url: "https://rentalapi.staging.avasa.com.mx/2.0/reservation/"
   headers:
     - name: "Content-Type"
       value: "application/json"

@@ -1,0 +1,48 @@
+diff --git a/autorelevo/src/app/core/models/index.ts b/autorelevo/src/app/core/models/index.ts
+index b88c251..c3e1193 100644
+--- a/autorelevo/src/app/core/models/index.ts
++++ b/autorelevo/src/app/core/models/index.ts
+@@ -101,6 +101,8 @@ export interface Sucursal {
+   estado: string;
+   oagCode?: string;
+   avasaLocationId?: string;
++  /** Código de oficina de la marca (thermeon_codes); es el que acepta la reservación. */
++  avasaOfficeCode?: string;
+ }
+ 
+ // ── Vehicle Models ─────────────────────────────────────────────────────────
+diff --git a/autorelevo/src/app/core/services/avasa-api.service.ts b/autorelevo/src/app/core/services/avasa-api.service.ts
+index e03aed1..7468568 100644
+--- a/autorelevo/src/app/core/services/avasa-api.service.ts
++++ b/autorelevo/src/app/core/services/avasa-api.service.ts
+@@ -187,6 +187,7 @@ export class AvAsaApiService {
+       estado:    loc.country,
+       oagCode:   loc.oag_code,
+       avasaLocationId: String(loc.id),
++      avasaOfficeCode: loc.thermeon_codes?.[MARCA_AVASA],
+     };
+   }
+ 
+diff --git a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+index 039c251..fe6bef7 100644
+--- a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
++++ b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+@@ -553,13 +553,11 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+       codigoPostal: sess?.codigoPostal ?? '',
+     };
+ 
+-    const pickupLocationPrimary =
+-      vehiculo.avasaPickupLocationId ??
+-      sucursal.avasaLocationId ??
+-      sucursal.id;
+-    const returnLocationPrimary = vehiculo.avasaReturnLocationId ?? pickupLocationPrimary;
+-    const pickupLocationFallback = sucursal.avasaLocationId ?? sucursal.id;
+-    const returnLocationFallback = sucursal.avasaLocationId ?? pickupLocationFallback;
++    // AVASA reserva por código de oficina de la marca; el id de /locations responde "location does not exists".
++    const pickupLocationPrimary = sucursal.avasaOfficeCode ?? sucursal.oagCode ?? sucursal.id;
++    const returnLocationPrimary = pickupLocationPrimary;
++    const pickupLocationFallback = vehiculo.avasaPickupLocationId ?? pickupLocationPrimary;
++    const returnLocationFallback = vehiculo.avasaReturnLocationId ?? pickupLocationFallback;
+     const shouldRetryWithFallback =
+       pickupLocationFallback !== pickupLocationPrimary ||
+       returnLocationFallback !== returnLocationPrimary;
