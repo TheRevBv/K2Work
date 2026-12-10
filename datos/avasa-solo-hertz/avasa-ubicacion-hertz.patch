@@ -1,0 +1,132 @@
+diff --git a/autorelevo/src/app/core/models/index.ts b/autorelevo/src/app/core/models/index.ts
+index c5a6f63..b88c251 100644
+--- a/autorelevo/src/app/core/models/index.ts
++++ b/autorelevo/src/app/core/models/index.ts
+@@ -175,6 +175,7 @@ export interface AvAsaLocation {
+   latitude: string;
+   longitude: string;
+   schedule: AvAsaSchedule[];
++  thermeon_codes?: Partial<Record<AvasaMarca, string>>;
+ }
+ 
+ export interface AvAsaSchedule {
+diff --git a/autorelevo/src/app/core/services/avasa-api.service.ts b/autorelevo/src/app/core/services/avasa-api.service.ts
+index cab21f1..e03aed1 100644
+--- a/autorelevo/src/app/core/services/avasa-api.service.ts
++++ b/autorelevo/src/app/core/services/avasa-api.service.ts
+@@ -50,7 +50,9 @@ export class AvAsaApiService {
+     return this.http.get<AvAsaLocation[]>(this.url('locations'), {
+       headers: this.headers,
+       params,
+-    });
++    }).pipe(
++      map((ubicaciones) => ubicaciones.filter((loc) => !!loc.thermeon_codes?.[MARCA_AVASA]))
++    );
+   }
+ 
+   // ── Tarifas / Vehículos disponibles ──────────────────────────────────────
+@@ -75,29 +77,13 @@ export class AvAsaApiService {
+       })
+       .pipe(
+         map((res): AvAsaRate[] => {
+-          // Mapea la respuesta real del API: { brands: { Thrifty: { rates: [...] }, Dollar: { rates: [...] }, Hertz: { rates: [...] } } }
+           if (res.brands && typeof res.brands === 'object') {
+-            // Nueva estructura con brands
++            const ubicacionEntrega = String(res.pick_location?.id ?? params.pickup_location);
++            const ubicacionDevolucion = String(res.return_location?.id ?? params.return_location);
+             return this.tarifasDeMarca(res.brands, (brand) => brand.rates)
+               .map((rate: any) => ({
+-                pickup_location: String(
+-                  rate.pickup_location ??
+-                  rate.pickupLocation ??
+-                  rate.pickup_location_id ??
+-                  rate.pickupLocationId ??
+-                  ''
+-                ),
+-                return_location: String(
+-                  rate.return_location ??
+-                  rate.returnLocation ??
+-                  rate.return_location_id ??
+-                  rate.returnLocationId ??
+-                  rate.pickup_location ??
+-                  rate.pickupLocation ??
+-                  rate.pickup_location_id ??
+-                  rate.pickupLocationId ??
+-                  ''
+-                ),
++                pickup_location: ubicacionEntrega,
++                return_location: ubicacionDevolucion,
+                 carClass: String(rate.class ?? rate.carClass ?? rate.rateCode ?? ''),
+                 rate_id: rate.rateId,
+                 rate_code: rate.class,
+@@ -185,40 +171,23 @@ export class AvAsaApiService {
+     const municipio = ciudadAsegurado?.trim();
+     const estado = estadoAsegurado?.trim();
+ 
+-    if (municipio) {
+-      return this.getLocations(municipio, 'MX').pipe(
+-        switchMap((locs) => (locs.length > 0 ? of(locs) : estado ? this.getLocations(estado, 'MX') : of([]))),
+-        map((locs) =>
+-          locs.map((loc) => ({
+-            id:        loc.oag_code,
+-            nombre:    loc.name,
+-            direccion: loc.address,
+-            ciudad:    loc.city,
+-            estado:    loc.country,
+-            oagCode:   loc.oag_code,
+-            avasaLocationId: String(loc.id),
+-          }))
+-        )
+-      );
+-    }
+-
+-    if (estado) {
+-      return this.getLocations(estado, 'MX').pipe(
+-        map((locs) =>
+-          locs.map((loc) => ({
+-            id:        loc.oag_code,
+-            nombre:    loc.name,
+-            direccion: loc.address,
+-            ciudad:    loc.city,
+-            estado:    loc.country,
+-            oagCode:   loc.oag_code,
+-            avasaLocationId: String(loc.id),
+-          }))
+-        )
+-      );
+-    }
++    const ubicacionesMunicipio = municipio ? this.getLocations(municipio, 'MX') : of([]);
++    return ubicacionesMunicipio.pipe(
++      switchMap((locs) => (locs.length === 0 && estado ? this.getLocations(estado, 'MX') : of(locs))),
++      map((locs) => locs.map((loc) => this.toSucursal(loc)))
++    );
++  }
+ 
+-    return of<Sucursal[]>([]);
++  private toSucursal(loc: AvAsaLocation): Sucursal {
++    return {
++      id:        loc.oag_code,
++      nombre:    loc.name,
++      direccion: loc.address,
++      ciudad:    loc.city,
++      estado:    loc.country,
++      oagCode:   loc.oag_code,
++      avasaLocationId: String(loc.id),
++    };
+   }
+ 
+   // ── Solicitud stubs (prototipo — estos métodos serán movidos a K2 en producción) ─
+diff --git a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+index 61c12fe..039c251 100644
+--- a/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
++++ b/autorelevo/src/app/features/vehiculo/seleccion-vehiculo/seleccion-vehiculo.component.ts
+@@ -555,8 +555,7 @@ export class SeleccionVehiculoComponent implements OnInit, OnDestroy {
+ 
+     const pickupLocationPrimary =
+       vehiculo.avasaPickupLocationId ??
+-      vehiculo.avasaReturnLocationId ??
+-      sucursal.oagCode ??
++      sucursal.avasaLocationId ??
+       sucursal.id;
+     const returnLocationPrimary = vehiculo.avasaReturnLocationId ?? pickupLocationPrimary;
+     const pickupLocationFallback = sucursal.avasaLocationId ?? sucursal.id;
