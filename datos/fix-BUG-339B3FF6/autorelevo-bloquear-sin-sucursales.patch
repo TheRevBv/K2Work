@@ -1,0 +1,455 @@
+diff --git a/autorelevo/src/app/core/models/index.ts b/autorelevo/src/app/core/models/index.ts
+index 75177b1..4917de0 100644
+--- a/autorelevo/src/app/core/models/index.ts
++++ b/autorelevo/src/app/core/models/index.ts
+@@ -301,3 +301,14 @@ export enum AvasaMarca {
+   Thrifty = 'thrifty',
+   Firefly = 'firefly',
+ }
++
++export enum DisponibilidadSucursal {
++  ConSucursales = 'con-sucursales',
++  SinSucursales = 'sin-sucursales',
++  Error         = 'error',
++}
++
++export interface UbicacionSucursal {
++  municipio: string;
++  estado: string;
++}
+diff --git a/autorelevo/src/app/core/services/sucursal-disponibilidad.service.spec.ts b/autorelevo/src/app/core/services/sucursal-disponibilidad.service.spec.ts
+new file mode 100644
+index 0000000..fa10100
+--- /dev/null
++++ b/autorelevo/src/app/core/services/sucursal-disponibilidad.service.spec.ts
+@@ -0,0 +1,29 @@
++import { TestBed } from '@angular/core/testing';
++import { firstValueFrom, of, throwError } from 'rxjs';
++import { DisponibilidadSucursal } from '../models';
++import { AvAsaApiService } from './avasa-api.service';
++import { SucursalDisponibilidadService } from './sucursal-disponibilidad.service';
++
++describe('SucursalDisponibilidadService', () => {
++  const getSucursales = jest.fn();
++
++  beforeEach(() => {
++    TestBed.configureTestingModule({
++      providers: [{ provide: AvAsaApiService, useValue: { getSucursales } }],
++    });
++  });
++
++  it.each([
++    [of([{ id: 'PUE' }]), DisponibilidadSucursal.ConSucursales],
++    [of([]), DisponibilidadSucursal.SinSucursales],
++    [throwError(() => ({ status: 503 })), 'error'],
++  ])('interpreta la respuesta como %p → %s', async (respuesta, resultado) => {
++    getSucursales.mockReturnValue(respuesta);
++    const servicio = TestBed.inject(SucursalDisponibilidadService);
++
++    await expect(
++      firstValueFrom(servicio.tieneSucursales('Puebla', 'Puebla')),
++    ).resolves.toBe(resultado);
++    expect(getSucursales).toHaveBeenCalledWith('', 'Puebla', 'Puebla');
++  });
++});
+diff --git a/autorelevo/src/app/core/services/sucursal-disponibilidad.service.ts b/autorelevo/src/app/core/services/sucursal-disponibilidad.service.ts
+new file mode 100644
+index 0000000..542cc94
+--- /dev/null
++++ b/autorelevo/src/app/core/services/sucursal-disponibilidad.service.ts
+@@ -0,0 +1,23 @@
++import { Injectable, inject } from '@angular/core';
++import { Observable, catchError, map, of } from 'rxjs';
++import { DisponibilidadSucursal } from '../models';
++import { AvAsaApiService } from './avasa-api.service';
++
++@Injectable({ providedIn: 'root' })
++export class SucursalDisponibilidadService {
++  private avasa = inject(AvAsaApiService);
++
++  tieneSucursales(
++    municipio: string,
++    estado: string,
++  ): Observable<DisponibilidadSucursal> {
++    return this.avasa.getSucursales('', municipio, estado).pipe(
++      map((sucursales) =>
++        sucursales.length
++          ? DisponibilidadSucursal.ConSucursales
++          : DisponibilidadSucursal.SinSucursales,
++      ),
++      catchError(() => of(DisponibilidadSucursal.Error)),
++    );
++  }
++}
+diff --git a/autorelevo/src/app/features/estado/sucursal/sucursal.component.spec.ts b/autorelevo/src/app/features/estado/sucursal/sucursal.component.spec.ts
+new file mode 100644
+index 0000000..824c320
+--- /dev/null
++++ b/autorelevo/src/app/features/estado/sucursal/sucursal.component.spec.ts
+@@ -0,0 +1,36 @@
++import { signal } from '@angular/core';
++import { TestBed } from '@angular/core/testing';
++import { Router } from '@angular/router';
++import { of } from 'rxjs';
++import { AuthService } from '../../../core/services/auth.service';
++import { AvAsaApiService } from '../../../core/services/avasa-api.service';
++import { SolicitudService } from '../../../core/services/solicitud.service';
++import { SucursalComponent } from './sucursal.component';
++
++describe('SucursalComponent', () => {
++  it('permanece en la selección cuando no hay sucursales', () => {
++    const navigate = jest.fn();
++    const setSucursal = jest.fn();
++    TestBed.configureTestingModule({
++      imports: [SucursalComponent],
++      providers: [
++        { provide: Router, useValue: { navigate } },
++        { provide: AuthService, useValue: { session: signal(null) } },
++        { provide: AvAsaApiService, useValue: { getSucursales: () => of([]) } },
++        {
++          provide: SolicitudService,
++          useValue: { folio: signal({ id: '1' }), setSucursal },
++        },
++      ],
++    }).overrideComponent(SucursalComponent, {
++      set: { template: '', imports: [] },
++    });
++
++    const fixture = TestBed.createComponent(SucursalComponent);
++    fixture.detectChanges();
++    fixture.componentInstance['continuar']();
++
++    expect(setSucursal).not.toHaveBeenCalled();
++    expect(navigate).not.toHaveBeenCalled();
++  });
++});
+diff --git a/autorelevo/src/app/features/estado/sucursal/sucursal.component.ts b/autorelevo/src/app/features/estado/sucursal/sucursal.component.ts
+index 7f0f11f..f9e6ef2 100644
+--- a/autorelevo/src/app/features/estado/sucursal/sucursal.component.ts
++++ b/autorelevo/src/app/features/estado/sucursal/sucursal.component.ts
+@@ -118,7 +118,7 @@ const SIDEBAR_STEPS: Step[] = [
+             cbButton
+             [variant]="'primary'"
+             (click)="continuar()"
+-            [disabled]="sucursales().length > 1 && !selectedSucursalId"
++            [disabled]="sucursales().length === 0 || !selectedSucursalId"
+           >
+             Continuar
+           </button>
+@@ -303,7 +303,8 @@ export class SucursalComponent implements OnInit {
+ 
+   protected continuar(): void {
+     const s = this.sucursales().find((x) => x.id === this.selectedSucursalId);
+-    if (s) this.solicitudSvc.setSucursal(s);
++    if (!s) return;
++    this.solicitudSvc.setSucursal(s);
+     this.router.navigate(['/solicitud/vehiculo']);
+   }
+ 
+diff --git a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.spec.ts b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.spec.ts
+new file mode 100644
+index 0000000..468ffe2
+--- /dev/null
++++ b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.spec.ts
+@@ -0,0 +1,142 @@
++import { signal } from '@angular/core';
++import { ComponentFixture, fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
++import { Router } from '@angular/router';
++import { of, Subject } from 'rxjs';
++import { AuthService } from '../../../core/services/auth.service';
++import { K2ApiService } from '../../../core/services/k2-api.service';
++import { SolicitudService } from '../../../core/services/solicitud.service';
++import { DisponibilidadSucursal } from '../../../core/models';
++import { SucursalDisponibilidadService } from '../../../core/services/sucursal-disponibilidad.service';
++import { CapturaInfoComponent } from './captura-info.component';
++
++describe('CapturaInfoComponent', () => {
++  const tieneSucursales = jest.fn();
++  let fixture: ComponentFixture<CapturaInfoComponent>;
++  let component: CapturaInfoComponent;
++
++  beforeEach(() => {
++    tieneSucursales.mockReset();
++    jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
++    TestBed.configureTestingModule({
++      imports: [CapturaInfoComponent],
++      providers: [
++        { provide: Router, useValue: { navigate: jest.fn() } },
++        { provide: AuthService, useValue: { session: signal(null) } },
++        {
++          provide: SolicitudService,
++          useValue: {
++            motivo: signal('perdida_total'),
++            getDocumentosRequeridos: () => [],
++          },
++        },
++        {
++          provide: K2ApiService,
++          useValue: {
++            getEstados: () => of([{ value: 1, label: 'Jalisco' }]),
++            getMunicipios: () => of([{ value: 2, label: 'Guadalajara' }]),
++          },
++        },
++        {
++          provide: SucursalDisponibilidadService,
++          useValue: { tieneSucursales },
++        },
++      ],
++    }).overrideComponent(CapturaInfoComponent, {
++      set: { template: '', imports: [] },
++    });
++
++    fixture = TestBed.createComponent(CapturaInfoComponent);
++    fixture.detectChanges();
++    component = fixture.componentInstance;
++    component['form'].patchValue({
++      nombres: 'Ana',
++      primerApellido: 'López',
++      telefono: '2221234567',
++      email: 'ana@example.com',
++      municipio: 'Puebla',
++      estado: 'Puebla',
++      codigoPostal: '72000',
++    });
++  });
++
++  afterEach(() => jest.restoreAllMocks());
++
++  it('bloquea el avance y habilita otra ubicación cuando no hay sucursales', fakeAsync(() => {
++    tieneSucursales.mockReturnValue(of(DisponibilidadSucursal.SinSucursales));
++
++    component['irADocumentos']();
++    fixture.detectChanges();
++    flushMicrotasks();
++    fixture.detectChanges();
++
++    expect(tieneSucursales).toHaveBeenCalledWith('Puebla', 'Puebla');
++    expect(component['pasoActual']()).toBe(1);
++    expect(component['form'].controls.otraUbicacion.value).toBe(true);
++    expect(component['mensajeUbicacion']()).toBe(
++      'La ubicación seleccionada no tiene sucursales disponibles. Elige un estado y municipio con sucursales.',
++    );
++    component['form'].controls.estadoEntrega.setValue(1);
++    expect(component['mensajeUbicacion']()).toBeNull();
++  }));
++
++  it('busca por los nombres de la otra ubicación y avanza cuando hay sucursales', fakeAsync(() => {
++    tieneSucursales.mockReturnValue(of(DisponibilidadSucursal.ConSucursales));
++    component['form'].patchValue({ otraUbicacion: true, estadoEntrega: 1 });
++    component['cargarMunicipios']();
++    component['form'].controls.municipioEntrega.setValue(2);
++
++    component['irADocumentos']();
++    fixture.detectChanges();
++    flushMicrotasks();
++    fixture.detectChanges();
++
++    expect(tieneSucursales).toHaveBeenCalledWith('Guadalajara', 'Jalisco');
++    expect(component['pasoActual']()).toBe(2);
++    expect(component['mensajeUbicacion']()).toBeNull();
++  }));
++
++  it('permanece en el paso 1 y pide reintentar tras un error', fakeAsync(() => {
++    tieneSucursales.mockReturnValue(of(DisponibilidadSucursal.Error));
++
++    component['irADocumentos']();
++    fixture.detectChanges();
++    flushMicrotasks();
++    fixture.detectChanges();
++
++    expect(component['pasoActual']()).toBe(1);
++    expect(component['form'].controls.otraUbicacion.value).toBe(false);
++    expect(component['mensajeUbicacion']()).toContain('Intenta de nuevo');
++    expect(component['validandoUbicacion']()).toBe(false);
++
++    tieneSucursales.mockReturnValue(of(DisponibilidadSucursal.ConSucursales));
++    component['irADocumentos']();
++    fixture.detectChanges();
++    flushMicrotasks();
++    fixture.detectChanges();
++
++    expect(tieneSucursales.mock.calls).toEqual([['Puebla', 'Puebla'], ['Puebla', 'Puebla']]);
++    expect(component['pasoActual']()).toBe(2);
++    expect(component['mensajeUbicacion']()).toBeNull();
++  }));
++
++  it('cancela la consulta pendiente al cambiar la ubicación', fakeAsync(() => {
++    const respuesta = new Subject<DisponibilidadSucursal>();
++    tieneSucursales.mockReturnValue(respuesta);
++
++    component['irADocumentos']();
++    fixture.detectChanges();
++    expect(respuesta.observed).toBe(true);
++    expect(component['validandoUbicacion']()).toBe(true);
++    component['form'].controls.otraUbicacion.setValue(true);
++    fixture.detectChanges();
++    TestBed.tick();
++    flushMicrotasks();
++
++    expect(respuesta.observed).toBe(false);
++    respuesta.next(DisponibilidadSucursal.ConSucursales);
++    fixture.detectChanges();
++
++    expect(component['pasoActual']()).toBe(1);
++    expect(component['validandoUbicacion']()).toBe(false);
++  }));
++});
+diff --git a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
+index baaf1b3..aa67402 100644
+--- a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
++++ b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
+@@ -1,5 +1,5 @@
+-import { Component, inject, signal, computed, OnInit } from '@angular/core';
+-import { toSignal } from '@angular/core/rxjs-interop';
++import { Component, inject, signal, computed, effect, linkedSignal, OnInit, untracked } from '@angular/core';
++import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
+ import { Router } from '@angular/router';
+ import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
+ import { SolicitudService } from '../../../core/services/solicitud.service';
+@@ -10,9 +10,16 @@ import { FileUploadRowComponent } from '../../../shared/components/file-upload-r
+ import { CbButtonDirective } from '@chubb/ui-components/cb-button';
+ import { CbInputDirective } from '@chubb/ui-components/cb-input';
+ import { CbAlertBannerComponent } from '@chubb/ui-components/cb-alert-banner';
+-import { DocumentoRequerido, MotivoSolicitud } from '../../../core/models';
++import { DisponibilidadSucursal, DocumentoRequerido, MotivoSolicitud, UbicacionSucursal } from '../../../core/models';
+ import { Step } from '../../../shared/components/stepper/stepper.component';
+-import { firstValueFrom } from 'rxjs';
++import { filter, firstValueFrom, merge, scan, takeUntil } from 'rxjs';
++import { SucursalDisponibilidadService } from '../../../core/services/sucursal-disponibilidad.service';
++
++const MENSAJES_UBICACION = {
++  sinSeleccion:  'Elige un estado y municipio para verificar las sucursales.',
++  errorConsulta: 'No pudimos verificar las sucursales. Intenta de nuevo.',
++  sinSucursales: 'La ubicación seleccionada no tiene sucursales disponibles. Elige un estado y municipio con sucursales.',
++} as const;
+ 
+ const MOTIVO_LABELS: Record<MotivoSolicitud, string> = {
+   averia_mecanica: 'Avería mecánica',
+@@ -190,14 +197,20 @@ const MOTIVO_LABELS: Record<MotivoSolicitud, string> = {
+                     </div>
+                   </div>
+                 }
++                <cb-alert-banner
++                  [alertType]="'caution'"
++                  [show]="!!mensajeUbicacion()"
++                  (close)="mensajeUbicacion.set(null)">
++                  <p>{{ mensajeUbicacion() }}</p>
++                </cb-alert-banner>
+               </div>
+ 
+               <div class="ci-actions">
+                 <button type="button" cbButton [variant]="'ghost'" class="cb-ghost-invert" (click)="router.navigate(['/solicitud/servicio'])">
+                   Regresar
+                 </button>
+-                <button type="submit" cbButton [variant]="'primary'">
+-                  Continuar
++                <button type="submit" cbButton [variant]="'primary'" [disabled]="validandoUbicacion()">
++                  {{ validandoUbicacion() ? 'Verificando sucursales…' : 'Continuar' }}
+                 </button>
+               </div>
+             </form>
+@@ -383,6 +396,7 @@ const MOTIVO_LABELS: Record<MotivoSolicitud, string> = {
+ })
+ export class CapturaInfoComponent implements OnInit {
+   private fb = inject(FormBuilder);
++  private sucursalDisponibilidad = inject(SucursalDisponibilidadService);
+   private solicitudSvc = inject(SolicitudService);
+   private k2Svc = inject(K2ApiService);
+   public readonly auth = inject(AuthService);
+@@ -425,6 +439,31 @@ export class CapturaInfoComponent implements OnInit {
+     municipioEntrega: [null as number | null],
+   });
+ 
++  private cambiosUbicacion = toSignal(merge(
++    this.form.controls.municipio.valueChanges,
++    this.form.controls.estado.valueChanges,
++    this.form.controls.otraUbicacion.valueChanges,
++    this.form.controls.estadoEntrega.valueChanges,
++    this.form.controls.municipioEntrega.valueChanges,
++  ).pipe(scan((revision) => revision + 1, 0)), { initialValue: 0 });
++
++  private ubicacionAVerificar = linkedSignal<number, UbicacionSucursal | undefined>({
++    source: this.cambiosUbicacion,
++    computation: () => undefined,
++  });
++  protected mensajeUbicacion = linkedSignal<number, string | null>({
++    source: this.cambiosUbicacion,
++    computation: () => null,
++  });
++  private ubicacionAVerificar$ = toObservable(this.ubicacionAVerificar);
++  private disponibilidadSucursales = rxResource({
++    params: () => this.ubicacionAVerificar(),
++    stream: ({ params }) => this.sucursalDisponibilidad.tieneSucursales(params.municipio, params.estado).pipe(
++      takeUntil(this.ubicacionAVerificar$.pipe(filter((actual) => actual !== params))),
++    ),
++  });
++  protected validandoUbicacion = computed(() => this.disponibilidadSucursales.isLoading());
++
+   protected estados = toSignal(this.k2Svc.getEstados(), { initialValue: [] });
+   protected municipios = signal<K2CatalogoUbicacion[]>([]);
+ 
+@@ -435,6 +474,15 @@ export class CapturaInfoComponent implements OnInit {
+     if (estadoId) this.k2Svc.getMunicipios(estadoId).subscribe((list) => this.municipios.set(list));
+   }
+ 
++  constructor() {
++    effect(() => {
++      if (this.disponibilidadSucursales.hasValue()) {
++        const resultado = this.disponibilidadSucursales.value();
++        untracked(() => this.procesarDisponibilidad(resultado));
++      }
++    });
++  }
++
+   ngOnInit(): void {
+     if (!this.motivo()) {
+       this.router.navigate(['/solicitud/servicio'], { replaceUrl: true });
+@@ -469,11 +517,48 @@ export class CapturaInfoComponent implements OnInit {
+   }
+ 
+   protected irADocumentos(): void {
++    if (this.validandoUbicacion()) return;
+     this.submitted1 = true;
+     const paso1Controls = ['nombres', 'primerApellido', 'telefono', 'email', 'municipio', 'estado', 'codigoPostal'];
+     const paso1Invalid = paso1Controls.some(k => this.form.controls[k as keyof typeof this.form.controls].invalid);
+     if (paso1Invalid || !this.ubicacionEntregaValida()) return;
+ 
++    const { municipio, estado } = this.ubicacionEfectiva();
++    if (!municipio || !estado) {
++      this.mensajeUbicacion.set(MENSAJES_UBICACION.sinSeleccion);
++      return;
++    }
++
++    this.mensajeUbicacion.set(null);
++    this.ubicacionAVerificar.set({ municipio, estado });
++  }
++
++  private ubicacionEfectiva(): UbicacionSucursal {
++    const ubicacion = this.form.getRawValue();
++    if (!ubicacion.otraUbicacion) {
++      return { municipio: ubicacion.municipio?.trim() ?? '', estado: ubicacion.estado?.trim() ?? '' };
++    }
++    return {
++      municipio: this.municipios().find(({ value }) => value === ubicacion.municipioEntrega)?.label.trim() ?? '',
++      estado: this.estados().find(({ value }) => value === ubicacion.estadoEntrega)?.label.trim() ?? '',
++    };
++  }
++
++  private procesarDisponibilidad(resultado: DisponibilidadSucursal): void {
++    if (resultado === DisponibilidadSucursal.Error) {
++      this.mensajeUbicacion.set(MENSAJES_UBICACION.errorConsulta);
++      return;
++    }
++    if (resultado === DisponibilidadSucursal.SinSucursales) {
++      if (!this.form.controls.otraUbicacion.value) {
++        this.submitted1 = false;
++        this.form.controls.otraUbicacion.setValue(true, { emitEvent: false });
++      }
++      this.mensajeUbicacion.set(MENSAJES_UBICACION.sinSucursales);
++      return;
++    }
++
++    this.mensajeUbicacion.set(null);
+     this.pasoActual.set(2);
+     window.scrollTo(0, 0);
+   }
