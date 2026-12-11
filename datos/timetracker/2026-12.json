@@ -82,5 +82,77 @@
     "descripcion": "Se generan patches de CDSNB-428 y se aplican en la VDI / Se despliega CDSNB-428 en dev y se prueba con Bruno contra dev y Chubb SIT / Se diagnostica error 502 en login del micrositio tras recargar en dev / Se revierte cambio accidental de app.prod.yaml y se documentan hallazgos"
    }
   ]
+ },
+ {
+  "fecha": "2026-12-08",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se reemplaza el telefono de atencion por correo de contacto en el micrositio (CDSNB-427) y se genera patch para la VDI / Se analiza la descarga de la boleta en PDF contra las API (CDSEBAU-39) / Se integra el PR #46 del PDF de la boleta y se generan patches de fixes v2 (CDSEBAU-39)"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-09",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se implementa la descarga del PDF de la boleta con descargarElementoComoPdf (CDSEBAU-39) / Se filtran sucursales y tarifas AVASA solo de Hertz con enum AvasaMarca y se genera patch (CDSEBAU-39) / Se arma coleccion Bruno del flujo AVASA del micrositio (sucursales, new-rates y reservacion)"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-10",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 7.0,
+    "descripcion": "Se corrige la reservacion AVASA con el codigo de oficina Hertz de thermeon_codes y se generan patches (CDSEBAU-39) / Se verifica el despliegue de dev y se revisan logs de GCP del 403 de Chubb en el login del micrositio / Se crea script SQL de revision de la carga del importado de AVASA / Se documenta el cambio en la API de AVASA y se redacta correo con preguntas para AVASA (CDSEBAU-39)"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-11",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 3.0,
+    "descripcion": "Se atiende daily de canales / Se actualiza la documentacion de CDSEBAU-39 y CDSNB-427",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 5.0,
+    "descripcion": "Se da seguimiento a la reservacion AVASA y al correo con AVASA (CDSEBAU-39) / Se da seguimiento al bloqueo 403 de Chubb en el login del micrositio en dev"
+   }
+  ]
  }
 ]
