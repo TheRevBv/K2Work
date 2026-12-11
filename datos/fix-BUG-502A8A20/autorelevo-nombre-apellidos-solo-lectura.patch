@@ -1,0 +1,94 @@
+diff --git a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.spec.ts b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.spec.ts
+new file mode 100644
+index 0000000..f8b283b
+--- /dev/null
++++ b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.spec.ts
+@@ -0,0 +1,62 @@
++import { signal } from '@angular/core';
++import { TestBed } from '@angular/core/testing';
++import { provideRouter } from '@angular/router';
++import { of } from 'rxjs';
++import { AuthService } from '../../../core/services/auth.service';
++import { K2ApiService } from '../../../core/services/k2-api.service';
++import { SolicitudService } from '../../../core/services/solicitud.service';
++import { CapturaInfoComponent } from './captura-info.component';
++
++describe('CapturaInfoComponent', () => {
++  it('deshabilita los campos de nombre y conserva los valores de la sesión', async () => {
++    await TestBed.configureTestingModule({
++      imports: [CapturaInfoComponent],
++      providers: [
++        provideRouter([]),
++        {
++          provide: AuthService,
++          useValue: {
++            session: signal({
++              numPoliza: '123456',
++              primerNombre: 'Ana',
++              segundoNombre: 'María',
++              apellidoPaterno: 'López',
++              apellidoMaterno: 'García',
++            }),
++            polizaConInciso: signal('123456-1'),
++          },
++        },
++        {
++          provide: SolicitudService,
++          useValue: {
++            motivo: signal('perdida_total'),
++            folio: signal(null),
++            getDocumentosRequeridos: () => [],
++          },
++        },
++        {
++          provide: K2ApiService,
++          useValue: {
++            getEstados: () => of([]),
++            obtenerDocumentosDelMotivo: () => of(null),
++          },
++        },
++      ],
++    })
++      .overrideComponent(CapturaInfoComponent, { set: { template: '', imports: [] } })
++      .compileComponents();
++
++    const fixture = TestBed.createComponent(CapturaInfoComponent);
++    fixture.detectChanges();
++
++    const form = fixture.componentInstance['form'];
++    expect(form.controls.nombres.disabled).toBe(true);
++    expect(form.controls.primerApellido.disabled).toBe(true);
++    expect(form.controls.segundoApellido.disabled).toBe(true);
++    expect(form.getRawValue()).toMatchObject({
++      nombres: 'Ana María',
++      primerApellido: 'López',
++      segundoApellido: 'García',
++    });
++  });
++});
+diff --git a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
+index baaf1b3..354613c 100644
+--- a/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
++++ b/autorelevo/src/app/features/solicitud/captura-info/captura-info.component.ts
+@@ -409,9 +409,9 @@ export class CapturaInfoComponent implements OnInit {
+   ]);
+ 
+   protected form = this.fb.group({
+-    nombres:         ['', Validators.required],
+-    primerApellido:  ['', Validators.required],
+-    segundoApellido: [''],
++    nombres:         [{ value: '', disabled: true }, Validators.required],
++    primerApellido:  [{ value: '', disabled: true }, Validators.required],
++    segundoApellido: [{ value: '', disabled: true }],
+     telefono:        ['', Validators.required],
+     email:           ['', [Validators.required, Validators.email]],
+     municipio:       ['', Validators.required],
+@@ -516,7 +516,7 @@ export class CapturaInfoComponent implements OnInit {
+ 
+     this.loading.set(true);
+ 
+-    const v            = this.form.value;
++    const v            = this.form.getRawValue();
+     const numSiniestro = this.solicitudSvc.numSiniestro() || null;
+     const email        = (v.email ?? '').trim();
+     const motivo       = this.motivo()!;
