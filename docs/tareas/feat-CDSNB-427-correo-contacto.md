@@ -37,4 +37,5 @@
 - Pendiente: revisión visual de las 9 pantallas, sobre todo en móvil.
 
 ## Pendientes
+- 2026-12-08: aplicado en la VDI por patch y mergeado a `dev` del repo corporativo. `2731123` subido a `origin/dev` (GitHub personal); rama local borrada.
 - Confirmar con Dana los textos ("Escríbenos a…") si hay redacción oficial.

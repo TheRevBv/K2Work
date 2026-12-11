@@ -15,3 +15,4 @@
 
 Una póliza con caso abierto responde "La poliza tiene casos abiertos"; usar otra o cerrar el caso.
 - **EnforceGitleaks**: ruleset de organización de Mexico-IT en el GitHub del VDI. Exige el status check "Gitleaks Secret Scanning". Un push a una rama ya existente sale rechazado con GH013; crear una rama nueva sí pasa.
+- **thermeon_codes** (AVASA): código de oficina por marca de una sucursal (`hertz: MTY50`); es el `pickLocation` que acepta `reservation/`.
