@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Sube un resumen diario de la bitácora CDS de Obsidian a la bitácora de Sygno (horas.sygno.com.mx).
+
+    k2-sygno [--date 2026-12-11]            # dry-run: muestra qué se registraría ese día
+    k2-sygno --desde 2026-12-01 --hasta 2026-12-11
+    k2-sygno --apply [--date ...]           # registra de verdad (POST /Bitacora/RegistraActividad/)
+    k2-sygno dias [--mes 2026-12]           # días ya registrados en Sygno (respuesta cruda)
+
+Lee la misma nota mensual que k2-timetracker. Los días hábiles seguidos que comparten un ticket
+(ej. CDSEBAU-57) en cualquiera de sus viñetas se juntan en UNA actividad con
+FechaInicio = primer día y FechaFin = día siguiente al último; --por-dia lo desactiva.
+La descripción son las viñetas del ticket común y luego las de más horas del rango, sin [CODIGO], unidas con "; "
+y cortadas a --max caracteres.
+
+Sygno usa sesión de navegador (ASP.NET), no API con login: copia la cabecera Cookie de
+cualquier request de horas.sygno.com.mx en DevTools y ponla en el archivo de --env
+(por defecto ~/Documentos/ObsidianVault/Trabajo/Cds/sygno.env):
+
+    SYGNO_COOKIE=ASP.NET_SessionId=...; .ASPXAUTH=...
+
+El ReporteId de cada mes se busca solo (ObtieneBitacoras -> ObtieneReportes); los rangos no cruzan de mes.
+    SYGNO_NOMBRE=Chubb Cds
+"""
+import argparse
+import importlib.machinery
+import json
+import importlib.util
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+HOST = "https://horas.sygno.com.mx"
+ENV = Path.home() / "Documentos/ObsidianVault/Trabajo/Cds/sygno.env"
+
+
+def _timetracker():
+    path = Path(__file__).resolve().parent / "k2-timetracker"
+    loader = importlib.machinery.SourceFileLoader("k2_timetracker", str(path))
+    spec = importlib.util.spec_from_loader("k2_timetracker", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+tt = _timetracker()
+
+
+def resumen(acts, maximo, comunes=()):
+    """Une las viñetas, primero las del ticket común y luego de más a menos horas,
+    sin pasar de `maximo` caracteres."""
+    partes = []
+    for _, _, desc in sorted(acts, key=lambda a: (not any(t in a[2] for t in comunes), -a[0])):
+        desc = desc.rstrip(". ")
+        if desc and desc not in partes:
+            partes.append(desc)
+    texto = ""
+    for p in partes:
+        candidato = f"{texto}; {p}" if texto else p
+        if len(candidato) > maximo:
+            break
+        texto = candidato
+    return texto or partes[0][:maximo]
+
+
+TICKET = re.compile(r"\b[A-Z]{2,}-[0-9A-F]+\b")
+
+
+def tickets(acts):
+    return {t for _, _, desc in acts for t in TICKET.findall(desc)}
+
+
+def siguiente_habil(d):
+    d += timedelta(days=1)
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d
+
+
+def agrupar(dias, por_dia):
+    """[(dia, acts)] -> [(inicio, fin, acts, comunes)] uniendo días hábiles seguidos
+    mientras compartan al menos un ticket en cualquiera de sus viñetas."""
+    grupos = []
+    for dia, acts in dias:
+        g = grupos[-1] if grupos else None
+        comunes = g[3] & tickets(acts) if g else set()
+        if (not por_dia and comunes and siguiente_habil(g[1]) == dia
+                and (dia.year, dia.month) == (g[0].year, g[0].month)):
+            grupos[-1] = (g[0], dia, g[2] + acts, comunes)
+        else:
+            grupos.append((dia, dia, list(acts), tickets(acts)))
+    return grupos
+
+
+def fecha_sygno(d):
+    return d.strftime("%d/%m/%Y 00:00")
+
+
+class Sygno:
+    def __init__(self, cookie):
+        self.cookie = cookie
+
+    def req(self, path, form=None):
+        data = urllib.parse.urlencode(form).encode() if form is not None else None
+        headers = {"Cookie": self.cookie, "X-Requested-With": "XMLHttpRequest",
+                   "Referer": f"{HOST}/Bitacora/"}
+        if data:
+            headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
+        r = urllib.request.Request(HOST + path, data=data, headers=headers,
+                                   method="POST" if data else "GET")
+        try:
+            with urllib.request.urlopen(r, timeout=60) as res:
+                body = res.read().decode(errors="replace")
+                if "/Account/Login" in res.url or "<form" in body[:3000].lower() and "password" in body.lower():
+                    sys.exit("Sesión de Sygno vencida: actualiza SYGNO_COOKIE en el sygno.env")
+                return body
+        except urllib.error.HTTPError as e:
+            sys.exit(f"{path}: HTTP {e.code} {e.read().decode(errors='replace')[:300]}")
+
+    def reporte(self, env, mes):
+        """ReporteId y RegistroId de la bitácora del mes (PeriodoId YYYYMM) en Sygno."""
+        periodo = mes.replace("-", "")
+        reg = next((b["RegistroId"] for b in json.loads(self.req("/Bitacora/ObtieneBitacoras/"))["result"]
+                    if b["PeriodoId"] == periodo and b["Proyecto"].startswith(env.get("SYGNO_PROYECTO", "CDS"))), None)
+        if not reg:
+            sys.exit(f"Sygno no tiene bitácora para {mes}")
+        reps = json.loads(self.req(f"/Bitacora/ObtieneReportes/?id={reg}"))["result"]
+        if not reps or not reps[0]["ReporteId"]:
+            sys.exit(f"La bitácora de {mes} no tiene reporte: ábrela una vez en horas.sygno.com.mx")
+        return {**env, "SYGNO_REPORTE_ID": str(reps[0]["ReporteId"]), "SYGNO_REGISTRO_ID": str(reg)}
+
+    def registrar(self, env, inicio, fin, descripcion):
+        return self.req("/Bitacora/RegistraActividad/", {
+            "Nombre": env.get("SYGNO_NOMBRE", "Chubb Cds"),
+            "Descripcion": descripcion,
+            "FechaInicio": fecha_sygno(inicio),
+            "FechaFin": fecha_sygno(fin + timedelta(days=1)),
+            "hdnActividadId": "0",
+            "ReporteId": env["SYGNO_REPORTE_ID"],
+            "Detallado": "0",
+        })
+
+    def dias(self, env, mes):
+        ini = date.fromisoformat(f"{mes}-01")
+        fin = (ini.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        q = urllib.parse.urlencode({"registroId": env["SYGNO_REGISTRO_ID"],
+                                    "proyectoId": env["SYGNO_REPORTE_ID"],
+                                    "inicio": ini.strftime("%Y%m%d"), "fin": fin.strftime("%Y%m%d")})
+        return self.req(f"/Bitacora/ObtieneDiasCalendario/?{q}")
+
+    def ocupados(self, env, meses):
+        """Días con actividad del reporte o asueto (TipoActividadId 2) en Sygno."""
+        out = {}
+        for mes in sorted(meses):
+            menv = self.reporte(env, mes)
+            for r in json.loads(self.dias(menv, mes)).get("result", []):
+                propio = r.get("TipoActividadId") == 1 and r.get("ReporteId")
+                if propio or r.get("TipoActividadId") == 2:
+                    d = datetime.strptime(r["Inicio"][:10], "%d/%m/%Y").date()
+                    out[d] = r.get("Nombre") if r.get("TipoActividadId") == 2 else "ya registrado"
+        return out
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("cmd", nargs="?", choices=["subir", "dias"], default="subir")
+    p.add_argument("--date", help="un día YYYY-MM-DD (por defecto hoy)")
+    p.add_argument("--desde")
+    p.add_argument("--hasta")
+    p.add_argument("--mes", help="YYYY-MM para `dias`")
+    p.add_argument("--note", help="nota mensual (por defecto la del mes del día)")
+    p.add_argument("--env", default=str(ENV))
+    p.add_argument("--max", type=int, default=300, help="largo máximo de la descripción")
+    p.add_argument("--por-dia", action="store_true", help="una actividad por día, sin agrupar")
+    p.add_argument("--apply", action="store_true")
+    a = p.parse_args()
+
+    env = tt.load_env(a.env) if Path(a.env).exists() else {}
+    if a.cmd == "dias":
+        faltan = [k for k in ("SYGNO_COOKIE",) if not env.get(k)]
+        if faltan:
+            sys.exit(f"Faltan {', '.join(faltan)} en {a.env}")
+        s, mes = Sygno(env["SYGNO_COOKIE"]), a.mes or date.today().strftime("%Y-%m")
+        print(s.dias(s.reporte(env, mes), mes))
+        return
+
+    desde = date.fromisoformat(a.desde or a.date or date.today().isoformat())
+    hasta = date.fromisoformat(a.hasta or a.desde or a.date or date.today().isoformat())
+    notas = {}
+    plan = []
+    d = desde
+    while d <= hasta:
+        nota = Path(a.note) if a.note else tt.CDS_DIR / f"Mensuales/Tareas {tt.MESES[d.month - 1].capitalize()} {d.year}.md"
+        if nota not in notas:
+            notas[nota] = tt.parse_note(nota) if nota.exists() else {}
+        acts = notas[nota].get(d.isoformat())
+        if acts:
+            plan.append((d, acts))
+        d += timedelta(days=1)
+
+    if env.get("SYGNO_COOKIE") and plan:
+        ocupados = Sygno(env["SYGNO_COOKIE"]).ocupados(env, {d.strftime("%Y-%m") for d, _ in plan})
+        for d, _ in plan:
+            if d in ocupados:
+                print(f"{d.isoformat():<25} se salta: {ocupados[d]}")
+        plan = [(d, acts) for d, acts in plan if d not in ocupados]
+    if not plan:
+        sys.exit("Sin actividades pendientes para ese rango")
+    plan = [(i, f, resumen(acts, a.max, c if i != f else ())) for i, f, acts, c in agrupar(plan, a.por_dia)]
+    for ini, fin, desc in plan:
+        rango = ini.isoformat() if ini == fin else f"{ini.isoformat()} a {fin.isoformat()}"
+        print(f"{rango:<25} {desc}")
+    if not a.apply:
+        print("\n(dry-run; usa --apply para registrar en Sygno)")
+        return
+
+    faltan = [k for k in ("SYGNO_COOKIE",) if not env.get(k)]
+    if faltan:
+        sys.exit(f"Faltan {', '.join(faltan)} en {a.env}")
+    s = Sygno(env["SYGNO_COOKIE"])
+    for ini, fin, desc in plan:
+        if (ini.year, ini.month) != (fin.year, fin.month):
+            sys.exit(f"Rango {ini} a {fin} cruza de mes")
+        r = s.registrar(s.reporte(env, ini.strftime("%Y-%m")), ini, fin, desc)
+        print(f"{ini.isoformat()} a {fin.isoformat()}  -> {r.strip()[:200]}")
+
+
+if __name__ == "__main__":
+    main()

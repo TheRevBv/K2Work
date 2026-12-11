@@ -36,6 +36,6 @@ Bitácora diaria: `k2-bitacora`.
 | `practicas/` | convenciones |
 | `skills/` | índice de skills (código en `.claude/skills/`) |
 | `datos/` | scripts SQL y salidas por ticket |
-| `bin/` | `k2-sql`, `k2-bruno`, `k2-bitacora-check`, `k2-bitacora-hook`, `k2-timetracker` |
+| `bin/` | `k2-sql`, `k2-bruno`, `k2-bitacora-check`, `k2-bitacora-hook`, `k2-timetracker`, `k2-sygno` |
 | `bruno/` | colecciones Bruno generales (Blip, Chubb SIT, Telasist); credenciales en `~/.config/k2work/bruno/` |
 | `tests/` | pruebas de los scripts de `bin/` |
