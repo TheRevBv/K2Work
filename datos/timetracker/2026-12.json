@@ -154,5 +154,149 @@
     "descripcion": "Se da seguimiento a la reservacion AVASA y al correo con AVASA (CDSEBAU-39) / Se da seguimiento al bloqueo 403 de Chubb en el login del micrositio en dev"
    }
   ]
+ },
+ {
+  "fecha": "2026-12-14",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_58P_MicrositioAutorelevo",
+    "nombre": "Micrositio Autorelevo",
+    "horas": 2.0,
+    "descripcion": "Se diagnostica error 400 al generar el ticket de autorelevo en el micrositio de test"
+   },
+   {
+    "codigo": "rdm-arqm7n",
+    "nombre": "Flujo Genérico WhatsApp Non Auto",
+    "horas": 5.0,
+    "descripcion": "Se analiza el cambio del flujo de WhatsApp non auto de asistencia de plomeria"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-15",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "rdm-arqm7n",
+    "nombre": "Flujo Genérico WhatsApp Non Auto",
+    "horas": 3.0,
+    "descripcion": "Se analiza la validacion de poliza Chubbnet y S6 del flujo de plomeria"
+   },
+   {
+    "codigo": "2026_39P_WhatsAppNonAuto-F2(Electricista)",
+    "nombre": "WhatsApp Non Auto - F2 (Electricista)",
+    "horas": 4.0,
+    "descripcion": "Se analiza el cambio del flujo de WhatsApp non auto de asistencia de electricidad"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-16",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_40P_WhatsAppNonAuto-F3(Cerrajería)",
+    "nombre": "WhatsApp Non Auto - F3 (Cerrajería)",
+    "horas": 4.0,
+    "descripcion": "Se analiza el cambio del flujo de WhatsApp non auto de asistencia de cerrajeria"
+   },
+   {
+    "codigo": "rdm-arqm7n",
+    "nombre": "Flujo Genérico WhatsApp Non Auto",
+    "horas": 3.0,
+    "descripcion": "Se analiza el servicio inmediato y por agendamiento de los flujos de hogar"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-17",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_42P_WhatsAppNonAuto-F5(Handyman)",
+    "nombre": "WhatsApp Non Auto - F5 (Handyman)",
+    "horas": 4.0,
+    "descripcion": "Se analiza el cambio del flujo de WhatsApp non auto de asistencia de handyman"
+   },
+   {
+    "codigo": "rdm-arqm7n",
+    "nombre": "Flujo Genérico WhatsApp Non Auto",
+    "horas": 3.0,
+    "descripcion": "Se analizan los mensajes de datos incorrectos, poliza no valida y perdida de conexion"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-18",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_41P_WhatsAppNonAuto-F4(Vidriería)",
+    "nombre": "WhatsApp Non Auto - F4 (Vidriería)",
+    "horas": 4.0,
+    "descripcion": "Se analiza el cambio del flujo de WhatsApp non auto de asistencia de cristaleria"
+   },
+   {
+    "codigo": "rdm-arqm7n",
+    "nombre": "Flujo Genérico WhatsApp Non Auto",
+    "horas": 3.0,
+    "descripcion": "Se revisan los cinco flujos de asistencias de hogar contra el diseño de Figma"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-21",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "rdm-arqm7n",
+    "nombre": "Flujo Genérico WhatsApp Non Auto",
+    "horas": 2.0,
+    "descripcion": "Se define el diseño y plan de implementacion de los flujos de WhatsApp non auto de hogar"
+   },
+   {
+    "codigo": "2026_39P_WhatsAppNonAuto-F2(Electricista)",
+    "nombre": "WhatsApp Non Auto - F2 (Electricista)",
+    "horas": 5.0,
+    "descripcion": "Se desarrolla el flujo de electricidad: exclusiones, validacion de poliza, agenda y creacion del caso / Se prepara la coleccion de Bruno y la matriz de QA de asistencias de hogar"
+   }
+  ]
  }
 ]
