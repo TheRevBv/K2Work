@@ -1,0 +1,51 @@
+info:
+  name: "C04 Electricidad sin descripción"
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/create_home_assistance_case"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "programado": "NO",
+        "comment": "QA ¿Tipo de falla? Cortocircuito"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().code === 200", () => expect(res.getBody().code === 200).to.be.true);
+        test("Number.isInteger(res.getBody().data.assistanceCase)", () => expect(Number.isInteger(res.getBody().data.assistanceCase)).to.be.true);
+
+docs:
+  content: |-
+    **Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.
+    Usa el comentario, como hoy.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

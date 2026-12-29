@@ -1,0 +1,43 @@
+info:
+  name: "D01 Póliza con caso abierto"
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/home/validate_policy"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "service_id": 455,
+        "policy_type": "CHUBBNET",
+        "policy_number": "{{cnPoliza}}",
+        "item_number": 1,
+        "insured_number": "{{cnAsegurado}}",
+        "zip_code": "{{cnCp}}"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().data.result === 'AGENT'", () => expect(res.getBody().data.result === 'AGENT').to.be.true);
+        test("res.getBody().data.reason === 'OPEN_CASE'", () => expect(res.getBody().data.reason === 'OPEN_CASE').to.be.true);
+
+docs:
+  content: |-
+    Correr después de C01, con el caso abierto. Si el servicio no está en el plan (AssistancePlanService), K2 omite esta revisión.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

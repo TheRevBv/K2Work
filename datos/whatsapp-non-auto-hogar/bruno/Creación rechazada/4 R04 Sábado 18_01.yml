@@ -1,0 +1,52 @@
+info:
+  name: "R04 Sábado 18_01"
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/create_home_assistance_case"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "SI",
+        "fecha_programada": "{{fechaSabadoTarde}}"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().code === 400", () => expect(res.getBody().code === 400).to.be.true);
+        test("res.getBody().data.assistanceCase === null", () => expect(res.getBody().data.assistanceCase === null).to.be.true);
+        test("res.getBody().data.result === 'RETRY'", () => expect(res.getBody().data.result === 'RETRY').to.be.true);
+        test("res.getBody().data.reason === 'SCHEDULE_NOT_ALLOWED'", () => expect(res.getBody().data.reason === 'SCHEDULE_NOT_ALLOWED').to.be.true);
+
+docs:
+  content: |-
+    Un minuto después del cierre. No crea caso.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

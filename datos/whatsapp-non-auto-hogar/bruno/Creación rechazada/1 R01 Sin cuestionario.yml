@@ -1,0 +1,44 @@
+info:
+  name: "R01 Sin cuestionario"
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/create_home_assistance_case"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "NO"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().code === 400", () => expect(res.getBody().code === 400).to.be.true);
+        test("res.getBody().data.assistanceCase === null", () => expect(res.getBody().data.assistanceCase === null).to.be.true);
+
+docs:
+  content: |-
+    HTTP 200 con code 400, como los errores actuales de este endpoint. No crea caso.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,7 @@
+info:
+  name: "CREA CASO Y ENVÍA A TELASIST"
+  type: folder
+  seq: 5
+
+request:
+  auth: inherit

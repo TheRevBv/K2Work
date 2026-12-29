@@ -1,0 +1,731 @@
+{
+  "name": "WhatsApp Non Auto hogar",
+  "host": "local",
+  "env": "k2",
+  "variables": {
+    "s6Poliza": "{{process.env.HOGAR_S6_POLIZA}}",
+    "s6Nacimiento": "{{process.env.HOGAR_S6_NACIMIENTO}}",
+    "s6Cp": "{{process.env.HOGAR_S6_CP}}",
+    "cnPoliza": "{{process.env.HOGAR_CN_POLIZA}}",
+    "cnAsegurado": "{{process.env.HOGAR_CN_ASEGURADO}}",
+    "cnCp": "{{process.env.HOGAR_CN_CP}}",
+    "telefono": "5555555555",
+    "fechaSabado": "2027-01-16T18:00:00",
+    "fechaSabadoTarde": "2027-01-16T18:01:00",
+    "fechaDomingo": "2027-01-17T12:00:00",
+    "fechaUtc": "2027-01-12T16:00:00Z",
+    "caseId": ""
+  },
+  "docs": "Electricidad por WhatsApp y regresión de plomería. Matriz: `docs/tareas/whatsapp-non-auto-hogar/matriz-qa.md`.\n\n**Antes:** desplegar la rama, aplicar `non_auto_home_questionnaire.sql`, y publicar y asignar el cuestionario de electricidad. `baseUrl` apunta a local; cámbialo al host de dev donde esté la rama.\n\n**Cuidado:** la carpeta `CREA CASO Y ENVÍA A TELASIST` crea casos reales en el ambiente. No la corras en lote.\n\nLas fechas son de enero de 2027; actualízalas si ya pasaron. Los datos de póliza salen de `~/.config/k2work/bruno/k2.env` (`HOGAR_*`).",
+  "defaults": {
+    "method": "POST"
+  },
+  "requests": [
+    {
+      "folder": "Exclusiones",
+      "name": "E01 Todo No",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'CONTINUE'",
+        "res.getBody().data.reason === null"
+      ],
+      "docs": "Sigue el flujo."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E02 Es accesorio o aparato",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "Sí",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'AGENT'",
+        "res.getBody().data.reason === 'EXCLUDED'"
+      ],
+      "docs": "Pasa a agente."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E03 Lo causó algo externo",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "Sí"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'AGENT'",
+        "res.getBody().data.reason === 'EXCLUDED'"
+      ],
+      "docs": "Pasa a agente."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E04 Romper pared o piso",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "Sí",
+          "lo_causo_algo_externo": "No"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'CONTINUE'",
+        "res.getBody().data.reason === null"
+      ],
+      "docs": "No excluye hasta que UX lo confirme."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E05 Si sin acento",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "Si",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'AGENT'",
+        "res.getBody().data.reason === 'EXCLUDED'"
+      ],
+      "docs": "Debe excluir igual que con acento."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E06 Falta una respuesta",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 400"
+      ],
+      "docs": "HTTP 400."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E07 Código desconocido",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No",
+          "otra": "No"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 400"
+      ],
+      "docs": "HTTP 400."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E08 Opción inválida",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "Tal vez"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 400"
+      ],
+      "docs": "HTTP 400."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E09 Servicio desconocido",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 999999,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 400"
+      ],
+      "docs": "HTTP 400."
+    },
+    {
+      "folder": "Exclusiones",
+      "name": "E10 Sin token",
+      "path": "/api/v2/wa/home/evaluate_exclusions",
+      "body": {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        }
+      },
+      "tests": [
+        "res.getStatus() === 401"
+      ],
+      "docs": "HTTP 401.",
+      "auth": "none"
+    },
+    {
+      "folder": "Póliza",
+      "name": "P01 S6 correcta",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "S6",
+        "policy_number": "{{s6Poliza}}",
+        "birth_date": "{{s6Nacimiento}}",
+        "zip_code": "{{s6Cp}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'CONTINUE'",
+        "res.getBody().data.reason === null"
+      ],
+      "docs": "Póliza S6 vigente, con plan de hogar y sin caso abierto."
+    },
+    {
+      "folder": "Póliza",
+      "name": "P02 S6 CP incorrecto",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "S6",
+        "policy_number": "{{s6Poliza}}",
+        "birth_date": "{{s6Nacimiento}}",
+        "zip_code": "00000"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'INVALID_DATA'"
+      ],
+      "docs": "No dice qué dato falló."
+    },
+    {
+      "folder": "Póliza",
+      "name": "P03 S6 nacimiento incorrecto",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "S6",
+        "policy_number": "{{s6Poliza}}",
+        "birth_date": "1900-01-01",
+        "zip_code": "{{s6Cp}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'INVALID_DATA'"
+      ],
+      "docs": "No dice qué dato falló."
+    },
+    {
+      "folder": "Póliza",
+      "name": "P04 Chubbnet correcta",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "CHUBBNET",
+        "policy_number": "{{cnPoliza}}",
+        "item_number": 1,
+        "insured_number": "{{cnAsegurado}}",
+        "zip_code": "{{cnCp}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'CONTINUE'",
+        "res.getBody().data.reason === null"
+      ],
+      "docs": "Póliza Chubbnet vigente, con plan de hogar y sin caso abierto."
+    },
+    {
+      "folder": "Póliza",
+      "name": "P05 Chubbnet asegurado incorrecto",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "CHUBBNET",
+        "policy_number": "{{cnPoliza}}",
+        "item_number": 1,
+        "insured_number": "00000000",
+        "zip_code": "{{cnCp}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'INVALID_DATA'"
+      ],
+      "docs": "Se valida lo que escribió el cliente, no los datos de la póliza."
+    },
+    {
+      "folder": "Póliza",
+      "name": "P06 Chubbnet CP incorrecto",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "CHUBBNET",
+        "policy_number": "{{cnPoliza}}",
+        "item_number": 1,
+        "insured_number": "{{cnAsegurado}}",
+        "zip_code": "00000"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'INVALID_DATA'"
+      ],
+      "docs": "No dice qué dato falló."
+    },
+    {
+      "folder": "Póliza",
+      "name": "P07 Chubbnet inciso 2",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "CHUBBNET",
+        "policy_number": "{{cnPoliza}}",
+        "item_number": 2,
+        "insured_number": "{{cnAsegurado}}",
+        "zip_code": "{{cnCp}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'INVALID_DATA'"
+      ],
+      "docs": "Hogar solo admite el inciso 1; no se consulta a Chubb."
+    },
+    {
+      "folder": "Póliza",
+      "name": "P08 Tipo de póliza desconocido",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "OTRO",
+        "policy_number": "{{s6Poliza}}",
+        "birth_date": "{{s6Nacimiento}}",
+        "zip_code": "{{s6Cp}}"
+      },
+      "tests": [
+        "res.getStatus() === 400"
+      ],
+      "docs": "HTTP 400."
+    },
+    {
+      "folder": "Póliza",
+      "name": "P09 S6 sin fecha de nacimiento",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "S6",
+        "policy_number": "{{s6Poliza}}",
+        "zip_code": "{{s6Cp}}"
+      },
+      "tests": [
+        "res.getStatus() === 400"
+      ],
+      "docs": "HTTP 400."
+    },
+    {
+      "folder": "Creación rechazada",
+      "name": "R01 Sin cuestionario",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "NO"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 400",
+        "res.getBody().data.assistanceCase === null"
+      ],
+      "docs": "HTTP 200 con code 400, como los errores actuales de este endpoint. No crea caso."
+    },
+    {
+      "folder": "Creación rechazada",
+      "name": "R02 Con exclusión",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "Sí",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "NO"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 400",
+        "res.getBody().data.assistanceCase === null",
+        "res.getBody().data.result === 'AGENT'",
+        "res.getBody().data.reason === 'EXCLUDED'"
+      ],
+      "docs": "No crea caso."
+    },
+    {
+      "folder": "Creación rechazada",
+      "name": "R03 En domingo",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "SI",
+        "fecha_programada": "{{fechaDomingo}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 400",
+        "res.getBody().data.assistanceCase === null",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'SCHEDULE_NOT_ALLOWED'"
+      ],
+      "docs": "Domingo. No crea caso."
+    },
+    {
+      "folder": "Creación rechazada",
+      "name": "R04 Sábado 18_01",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "SI",
+        "fecha_programada": "{{fechaSabadoTarde}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 400",
+        "res.getBody().data.assistanceCase === null",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'SCHEDULE_NOT_ALLOWED'"
+      ],
+      "docs": "Un minuto después del cierre. No crea caso."
+    },
+    {
+      "folder": "Creación rechazada",
+      "name": "R05 Fecha pasada",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "SI",
+        "fecha_programada": "2026-12-01T10:00:00"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 400",
+        "res.getBody().data.assistanceCase === null",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'SCHEDULE_NOT_ALLOWED'"
+      ],
+      "docs": "Fecha pasada. No crea caso."
+    },
+    {
+      "folder": "Creación rechazada",
+      "name": "R06 Programado sin fecha",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "SI"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 400",
+        "res.getBody().data.assistanceCase === null",
+        "res.getBody().data.result === 'RETRY'",
+        "res.getBody().data.reason === 'SCHEDULE_NOT_ALLOWED'"
+      ],
+      "docs": "No debe crearse como inmediato."
+    },
+    {
+      "folder": "CREA CASO Y ENVÍA A TELASIST",
+      "name": "C01 Electricidad inmediata",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "NO"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 200",
+        "Number.isInteger(res.getBody().data.assistanceCase)"
+      ],
+      "docs": "**Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.\nDescripción 'QA No hay luz en la cocina' y tipo de falla 'Falla eléctrica'; questionnaire con 3 respuestas.",
+      "script": "if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);"
+    },
+    {
+      "folder": "CREA CASO Y ENVÍA A TELASIST",
+      "name": "C02 Electricidad programada sábado 18_00",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "SI",
+        "fecha_programada": "{{fechaSabado}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 200",
+        "Number.isInteger(res.getBody().data.assistanceCase)"
+      ],
+      "docs": "**Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.\nprogrammed = 1 y fecha sábado 18:00.",
+      "script": "if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);"
+    },
+    {
+      "folder": "CREA CASO Y ENVÍA A TELASIST",
+      "name": "C03 Electricidad programada en UTC",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "SI",
+        "fecha_programada": "{{fechaUtc}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 200",
+        "Number.isInteger(res.getBody().data.assistanceCase)"
+      ],
+      "docs": "**Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.\n16:00 UTC se guarda y se envía como 10:00 de México.",
+      "script": "if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);"
+    },
+    {
+      "folder": "CREA CASO Y ENVÍA A TELASIST",
+      "name": "C04 Electricidad sin descripción",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "programado": "NO",
+        "comment": "QA ¿Tipo de falla? Cortocircuito"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 200",
+        "Number.isInteger(res.getBody().data.assistanceCase)"
+      ],
+      "docs": "**Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.\nUsa el comentario, como hoy.",
+      "script": "if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);"
+    },
+    {
+      "folder": "CREA CASO Y ENVÍA A TELASIST",
+      "name": "C05 Plomería payload actual",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 444,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "comment": "QA ¿Qué tipo de fuga es? Agua\n¿En qué parte del domicilio se encuentra el daño? Cocina",
+        "programado": "NO"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 200",
+        "Number.isInteger(res.getBody().data.assistanceCase)"
+      ],
+      "docs": "**Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.\nRegresión: 'Plomeria - Fuga de agua', lugar 'Cocina', questionnaire NULL.",
+      "script": "if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);"
+    },
+    {
+      "folder": "CREA CASO Y ENVÍA A TELASIST",
+      "name": "C06 Plomería en domingo",
+      "path": "/api/v2/wa/create_home_assistance_case",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 444,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "comment": "QA ¿Qué tipo de fuga es? Agua\n¿En qué parte del domicilio se encuentra el daño? Cocina",
+        "programado": "SI",
+        "fecha_programada": "{{fechaDomingo}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 200",
+        "Number.isInteger(res.getBody().data.assistanceCase)"
+      ],
+      "docs": "**Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.\nRegresión: plomería no usa el horario nuevo.",
+      "script": "if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);"
+    },
+    {
+      "folder": "Después de crear",
+      "name": "D01 Póliza con caso abierto",
+      "path": "/api/v2/wa/home/validate_policy",
+      "body": {
+        "service_id": 455,
+        "policy_type": "CHUBBNET",
+        "policy_number": "{{cnPoliza}}",
+        "item_number": 1,
+        "insured_number": "{{cnAsegurado}}",
+        "zip_code": "{{cnCp}}"
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().data.result === 'AGENT'",
+        "res.getBody().data.reason === 'OPEN_CASE'"
+      ],
+      "docs": "Correr después de C01, con el caso abierto. Si el servicio no está en el plan (AssistancePlanService), K2 omite esta revisión."
+    },
+    {
+      "folder": "Después de crear",
+      "name": "D02 Validación previa electricidad",
+      "path": "/api/v2/wa/validate_remaining_assists",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "NumeroInciso": "1",
+        "ticket": {
+          "service_id": 455
+        }
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 400",
+        "res.getBody().errors === 'La poliza tiene casos abiertos'"
+      ],
+      "docs": "Correr con un caso abierto de ese servicio (C01 o C05). Usa el ID interno."
+    },
+    {
+      "folder": "Después de crear",
+      "name": "D03 Validación previa plomería",
+      "path": "/api/v2/wa/validate_remaining_assists",
+      "body": {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "NumeroInciso": "1",
+        "ticket": {
+          "service_id": 444
+        }
+      },
+      "tests": [
+        "res.getStatus() === 200",
+        "res.getBody().code === 400",
+        "res.getBody().errors === 'La poliza tiene casos abiertos'"
+      ],
+      "docs": "Correr con un caso abierto de ese servicio (C01 o C05). Usa el ID interno."
+    }
+  ]
+}

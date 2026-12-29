@@ -1,0 +1,42 @@
+info:
+  name: "P02 S6 CP incorrecto"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/home/validate_policy"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "service_id": 455,
+        "policy_type": "S6",
+        "policy_number": "{{s6Poliza}}",
+        "birth_date": "{{s6Nacimiento}}",
+        "zip_code": "00000"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().data.result === 'RETRY'", () => expect(res.getBody().data.result === 'RETRY').to.be.true);
+        test("res.getBody().data.reason === 'INVALID_DATA'", () => expect(res.getBody().data.reason === 'INVALID_DATA').to.be.true);
+
+docs:
+  content: |-
+    No dice qué dato falló.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

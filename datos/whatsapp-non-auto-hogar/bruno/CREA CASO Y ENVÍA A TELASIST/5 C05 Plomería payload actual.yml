@@ -1,0 +1,46 @@
+info:
+  name: "C05 Plomería payload actual"
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/create_home_assistance_case"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 444,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "comment": "QA ¿Qué tipo de fuga es? Agua\n¿En qué parte del domicilio se encuentra el daño? Cocina",
+        "programado": "NO"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().code === 200", () => expect(res.getBody().code === 200).to.be.true);
+        test("Number.isInteger(res.getBody().data.assistanceCase)", () => expect(Number.isInteger(res.getBody().data.assistanceCase)).to.be.true);
+
+docs:
+  content: |-
+    **Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.
+    Regresión: 'Plomeria - Fuga de agua', lugar 'Cocina', questionnaire NULL.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

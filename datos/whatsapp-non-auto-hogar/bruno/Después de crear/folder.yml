@@ -1,0 +1,7 @@
+info:
+  name: "Después de crear"
+  type: folder
+  seq: 6
+
+request:
+  auth: inherit

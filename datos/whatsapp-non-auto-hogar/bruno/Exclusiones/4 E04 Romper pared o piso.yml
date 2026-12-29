@@ -1,0 +1,43 @@
+info:
+  name: "E04 Romper pared o piso"
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/home/evaluate_exclusions"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "Sí",
+          "lo_causo_algo_externo": "No"
+        }
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().data.result === 'CONTINUE'", () => expect(res.getBody().data.result === 'CONTINUE').to.be.true);
+        test("res.getBody().data.reason === null", () => expect(res.getBody().data.reason === null).to.be.true);
+
+docs:
+  content: |-
+    No excluye hasta que UX lo confirme.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

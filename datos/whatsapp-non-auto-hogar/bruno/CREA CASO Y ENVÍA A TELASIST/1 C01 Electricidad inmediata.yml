@@ -1,0 +1,51 @@
+info:
+  name: "C01 Electricidad inmediata"
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/create_home_assistance_case"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "ClaveId": "",
+        "PolizaId": "{{cnPoliza}}",
+        "Servicio": 455,
+        "country_phone_code": "52",
+        "phone": "{{telefono}}",
+        "cuestionario": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "No"
+        },
+        "descripcion": "QA No hay luz en la cocina",
+        "programado": "NO"
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.getBody()?.data?.assistanceCase) bru.setVar('caseId', res.getBody().data.assistanceCase);
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().code === 200", () => expect(res.getBody().code === 200).to.be.true);
+        test("Number.isInteger(res.getBody().data.assistanceCase)", () => expect(Number.isInteger(res.getBody().data.assistanceCase)).to.be.true);
+
+docs:
+  content: |-
+    **Crea un caso y lo envía a Telasist.** Revisa con verificar.sql.
+    Descripción 'QA No hay luz en la cocina' y tipo de falla 'Falla eléctrica'; questionnaire con 3 respuestas.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

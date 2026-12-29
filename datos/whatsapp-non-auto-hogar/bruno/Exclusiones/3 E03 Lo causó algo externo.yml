@@ -1,0 +1,43 @@
+info:
+  name: "E03 Lo causó algo externo"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v2/wa/home/evaluate_exclusions"
+  headers:
+    - name: "Content-Type"
+      value: "application/json"
+  body:
+    type: json
+    data: |-
+      {
+        "service_id": 455,
+        "answers": {
+          "es_accesorio_o_aparato": "No",
+          "hay_que_romper_pared_o_piso": "No",
+          "lo_causo_algo_externo": "Sí"
+        }
+      }
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        test("res.getStatus() === 200", () => expect(res.getStatus() === 200).to.be.true);
+        test("res.getBody().data.result === 'AGENT'", () => expect(res.getBody().data.result === 'AGENT').to.be.true);
+        test("res.getBody().data.reason === 'EXCLUDED'", () => expect(res.getBody().data.reason === 'EXCLUDED').to.be.true);
+
+docs:
+  content: |-
+    Pasa a agente.
+  type: text/markdown
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
