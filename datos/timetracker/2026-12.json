@@ -298,5 +298,56 @@
     "descripcion": "Se desarrolla el flujo de electricidad: exclusiones, validacion de poliza, agenda y creacion del caso / Se prepara la coleccion de Bruno y la matriz de QA de asistencias de hogar"
    }
   ]
+ },
+ {
+  "fecha": "2026-12-22",
+  "entradas": [
+   {
+    "codigo": "2026_39P_WhatsAppNonAuto-F2(Electricista)",
+    "nombre": "WhatsApp Non Auto - F2 (Electricista)",
+    "horas": 8.0,
+    "descripcion": "Se da seguimiento al flujo de WhatsApp non auto de asistencias de hogar"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-23",
+  "entradas": [
+   {
+    "codigo": "2026_39P_WhatsAppNonAuto-F2(Electricista)",
+    "nombre": "WhatsApp Non Auto - F2 (Electricista)",
+    "horas": 8.0,
+    "descripcion": "Se da seguimiento al flujo de WhatsApp non auto de asistencias de hogar"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-28",
+  "entradas": [
+   {
+    "codigo": "2026_39P_WhatsAppNonAuto-F2(Electricista)",
+    "nombre": "WhatsApp Non Auto - F2 (Electricista)",
+    "horas": 8.0,
+    "descripcion": "Se da seguimiento al flujo de WhatsApp non auto de asistencias de hogar"
+   }
+  ]
+ },
+ {
+  "fecha": "2026-12-29",
+  "entradas": [
+   {
+    "codigo": "BAU",
+    "nombre": "BAU / Soporte",
+    "horas": 1.0,
+    "descripcion": "Se atiende daily de canales",
+    "actividad_bau": "Incidencias K2"
+   },
+   {
+    "codigo": "2026_39P_WhatsAppNonAuto-F2(Electricista)",
+    "nombre": "WhatsApp Non Auto - F2 (Electricista)",
+    "horas": 7.0,
+    "descripcion": "Se corrige la resolucion de servicios de hogar de Telasist con su prueba y se integra dev a la rama / Se guardan las respuestas del cuestionario en tabla propia y se crea script SQL del cuestionario de electricidad / Se genera patch para la VDI y se despliega en la version blip de dev / Se diagnostica el error 404 de la version blip y se prueban 19 casos con Bruno en local"
+   }
+  ]
  }
 ]
