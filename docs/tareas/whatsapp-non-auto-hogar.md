@@ -161,3 +161,4 @@ Decisión del usuario: las respuestas van en `assistance_questionnaire_response`
 - Cuestionario de electricidad por script: `datos/whatsapp-non-auto-hogar/cuestionario-electricidad.sql` (repetible; no deja historial ni autor).
   Probado junto con la tabla nueva en un MySQL 8.0 temporal, con esquema tomado de los modelos. Cuestionario ya creado en dev: form 128, publicado y asignado a 455 (2026-12-29).
 - Tabla nueva en commit local `261929d1`. Confirmado en dev el 2026-12-29: la tabla existe y la columna ya no.
+- Rama subida a `origin` con el nombre provisional (2026-12-29). Falta desplegar en dev.
