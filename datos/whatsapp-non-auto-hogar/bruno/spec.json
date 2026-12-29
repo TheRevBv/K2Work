@@ -16,7 +16,7 @@
     "fechaUtc": "2027-01-12T16:00:00Z",
     "caseId": ""
   },
-  "docs": "Electricidad por WhatsApp y regresión de plomería. Matriz: `docs/tareas/whatsapp-non-auto-hogar/matriz-qa.md`.\n\n**Antes:** desplegar la rama, aplicar `non_auto_home_questionnaire.sql`, y publicar y asignar el cuestionario de electricidad. `baseUrl` apunta a local; cámbialo al host de dev donde esté la rama.\n\n**Cuidado:** la carpeta `CREA CASO Y ENVÍA A TELASIST` crea casos reales en el ambiente. No la corras en lote.\n\nLas fechas son de enero de 2027; actualízalas si ya pasaron. Los datos de póliza salen de `~/.config/k2work/bruno/k2.env` (`HOGAR_*`).",
+  "docs": "Electricidad por WhatsApp y regresión de plomería. Matriz: `docs/tareas/whatsapp-non-auto-hogar/matriz-qa.md`.\n\n**Antes:** desplegar la rama, aplicar `assistance_questionnaire_response.sql`, y publicar y asignar el cuestionario de electricidad. `baseUrl` apunta a la versión `blip` de dev.\n\n**Cuidado:** la carpeta `CREA CASO Y ENVÍA A TELASIST` crea casos reales en el ambiente. No la corras en lote.\n\nLas fechas son de enero de 2027; actualízalas si ya pasaron. Los datos de póliza salen de `~/.config/k2work/bruno/k2.env` (`HOGAR_*`).",
   "defaults": {
     "method": "POST"
   },

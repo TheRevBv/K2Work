@@ -163,3 +163,6 @@ Decisión del usuario: las respuestas van en `assistance_questionnaire_response`
 - Tabla nueva en commit local `261929d1`. Confirmado en dev el 2026-12-29: la tabla existe y la columna ya no.
 - Rama subida a `origin` con el nombre provisional (2026-12-29). Falta desplegar en dev.
 - Patch para la VDI: `datos/whatsapp-non-auto-hogar/whatsapp-non-auto-hogar.patch` (39 archivos, base `origin/dev` 1efcd8a4). Aplica también sin ese commit. Falta aplicarlo en la VDI.
+- Código desplegado en la versión `blip` de dev (2026-12-29), sin tráfico. Las URL `appspot.com` ya no aceptan llamadas externas desde
+  el 2026-12-20, así que Bruno y Blip no llegan a esa versión. Falta que infraestructura dé una ruta. Ningún caso de la matriz probado aún.
+- Bruno en local (2026-12-29): 19 casos correctos (E01 a E10, P07 a P09, R01 a R06), sin crear casos. Detalle en la matriz. Falta dev.

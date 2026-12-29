@@ -9,22 +9,23 @@ Rama local `feat/whatsapp-non-auto-hogar`, hasta `4d94a9ae`. Bruno: `datos/whats
 - [ ] Pólizas de prueba S6 y Chubbnet en `~/.config/k2work/bruno/k2.env` (`HOGAR_*`).
 - [ ] Plantillas de electricista activas (solo para los casos A).
 
+"Local OK" indica que el request de Bruno pasó contra K2 local, con MySQL temporal y datos ficticios; falta repetirlo en dev.
 "Simulada" indica que hay prueba automática sin BD, Chubb ni Blip. No sustituye la prueba en dev: el resultado sigue `pendiente`.
 
 ## Exclusiones
 
 | # | Caso | Pasos / SQL | Esperado | Resultado | Evidencia |
 |---|------|-------------|----------|-----------|-----------|
-| E01 | Todo "No" | Bruno | `CONTINUE` | pendiente | Simulada |
-| E02 | Es accesorio o aparato | Bruno | `AGENT` / `EXCLUDED` | pendiente | Simulada |
-| E03 | Lo causó algo externo | Bruno | `AGENT` / `EXCLUDED` | pendiente | Simulada |
-| E04 | Romper pared o piso | Bruno | `CONTINUE`; confirmar con UX | pendiente | Simulada |
-| E05 | "Si" sin acento | Bruno | `AGENT` / `EXCLUDED` | pendiente | Simulada |
-| E06 | Falta una respuesta | Bruno | HTTP 400 | pendiente | Simulada |
-| E07 | Código desconocido | Bruno | HTTP 400 | pendiente | Simulada |
-| E08 | Opción inválida | Bruno | HTTP 400 | pendiente | Simulada |
-| E09 | Servicio desconocido | Bruno | HTTP 400 | pendiente | Simulada |
-| E10 | Sin token | Bruno | HTTP 401 | pendiente | Simulada |
+| E01 | Todo "No" | Bruno | `CONTINUE` | pendiente | Local OK 2026-12-29 |
+| E02 | Es accesorio o aparato | Bruno | `AGENT` / `EXCLUDED` | pendiente | Local OK 2026-12-29 |
+| E03 | Lo causó algo externo | Bruno | `AGENT` / `EXCLUDED` | pendiente | Local OK 2026-12-29 |
+| E04 | Romper pared o piso | Bruno | `CONTINUE`; confirmar con UX | pendiente | Local OK 2026-12-29 |
+| E05 | "Si" sin acento | Bruno | `AGENT` / `EXCLUDED` | pendiente | Local OK 2026-12-29 |
+| E06 | Falta una respuesta | Bruno | HTTP 400 | pendiente | Local OK 2026-12-29 |
+| E07 | Código desconocido | Bruno | HTTP 400 | pendiente | Local OK 2026-12-29 |
+| E08 | Opción inválida | Bruno | HTTP 400 | pendiente | Local OK 2026-12-29 |
+| E09 | Servicio desconocido | Bruno | HTTP 400 | pendiente | Local OK 2026-12-29 |
+| E10 | Sin token | Bruno | HTTP 401 | pendiente | Local OK 2026-12-29 |
 | E11 | Pregunta con regla oculta en el admin | Ocultarla, correr E01 y restaurarla | `AGENT` / `CONFIG_ERROR` | pendiente | Simulada |
 | E12 | Sin cuestionario asignado | Quitar la asignación, correr E01 y restaurarla | `AGENT` / `CONFIG_ERROR` | pendiente | Simulada |
 
@@ -38,9 +39,9 @@ Rama local `feat/whatsapp-non-auto-hogar`, hasta `4d94a9ae`. Bruno: `datos/whats
 | P04 | Chubbnet correcta | Bruno | `CONTINUE` | pendiente | Simulada |
 | P05 | Chubbnet, asegurado incorrecto | Bruno | `RETRY` / `INVALID_DATA` | pendiente | Simulada |
 | P06 | Chubbnet, CP incorrecto | Bruno | `RETRY` / `INVALID_DATA` | pendiente | Simulada |
-| P07 | Chubbnet, inciso 2 | Bruno | `RETRY` / `INVALID_DATA` | pendiente | Simulada |
-| P08 | Tipo desconocido | Bruno | HTTP 400 | pendiente | Simulada |
-| P09 | S6 sin nacimiento | Bruno | HTTP 400 | pendiente | Simulada |
+| P07 | Chubbnet, inciso 2 | Bruno | `RETRY` / `INVALID_DATA` | pendiente | Local OK 2026-12-29 |
+| P08 | Tipo desconocido | Bruno | HTTP 400 | pendiente | Local OK 2026-12-29 |
+| P09 | S6 sin nacimiento | Bruno | HTTP 400 | pendiente | Local OK 2026-12-29 |
 | P10 | Póliza no vigente | P01 o P04 con una póliza cancelada | `AGENT` / `POLICY_NOT_ELIGIBLE`; si Chubb la rechaza al validar, `INVALID_DATA` | pendiente | Simulada |
 | P11 | Póliza sin plan de hogar en K2 | P04 con esa póliza | `AGENT` / `POLICY_NOT_ELIGIBLE` | pendiente | Simulada |
 | P12 | Chubb no responde | No forzar en dev | `RETRY` / `UPSTREAM_UNAVAILABLE` | pendiente | Simulada |
@@ -49,12 +50,12 @@ Rama local `feat/whatsapp-non-auto-hogar`, hasta `4d94a9ae`. Bruno: `datos/whats
 
 | # | Caso | Pasos / SQL | Esperado | Resultado | Evidencia |
 |---|------|-------------|----------|-----------|-----------|
-| R01 | Sin cuestionario | Bruno | `code` 400, sin caso | pendiente | Simulada |
-| R02 | Con exclusión | Bruno | `code` 400, `EXCLUDED`, sin caso | pendiente | Simulada |
-| R03 | Domingo | Bruno | `code` 400, `SCHEDULE_NOT_ALLOWED`, sin caso | pendiente | Simulada |
-| R04 | Sábado 18:01 | Bruno | Igual que R03 | pendiente | Simulada |
-| R05 | Fecha pasada | Bruno | Igual que R03 | pendiente | Simulada |
-| R06 | Programado sin fecha | Bruno | Igual que R03; no se crea como inmediato | pendiente | Simulada |
+| R01 | Sin cuestionario | Bruno | `code` 400, sin caso | pendiente | Local OK 2026-12-29 |
+| R02 | Con exclusión | Bruno | `code` 400, `EXCLUDED`, sin caso | pendiente | Local OK 2026-12-29 |
+| R03 | Domingo | Bruno | `code` 400, `SCHEDULE_NOT_ALLOWED`, sin caso | pendiente | Local OK 2026-12-29 |
+| R04 | Sábado 18:01 | Bruno | Igual que R03 | pendiente | Local OK 2026-12-29 |
+| R05 | Fecha pasada | Bruno | Igual que R03 | pendiente | Local OK 2026-12-29 |
+| R06 | Programado sin fecha | Bruno | Igual que R03; no se crea como inmediato | pendiente | Local OK 2026-12-29 |
 | C01 | Electricidad inmediata | Bruno + `verificar.sql` | Caso creado y una fila en `assistance_questionnaire_response` con 3 respuestas; en Telasist, la descripción del cliente y "Falla eléctrica" | pendiente | Simulada |
 | C02 | Programada, sábado 18:00 | Bruno + `verificar.sql` | `programmed` = 1, misma fecha en Telasist | pendiente | |
 | C03 | Programada en UTC | Bruno + `verificar.sql` | 16:00 UTC queda como 10:00 de México en K2 y Telasist | pendiente | |

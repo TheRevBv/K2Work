@@ -9,7 +9,7 @@ request:
     token: "{{k2_token}}"
   variables:
     - name: "baseUrl"
-      value: "http://127.0.0.1:8080"
+      value: "https://blip-dot-morfeo-dev-321917.ue.r.appspot.com"
     - name: "user"
       value: "joshua.morinsalazar@chubb.com"
     - name: "pass"
@@ -43,7 +43,7 @@ docs:
   content: |-
     Electricidad por WhatsApp y regresión de plomería. Matriz: `docs/tareas/whatsapp-non-auto-hogar/matriz-qa.md`.
 
-    **Antes:** desplegar la rama, aplicar `non_auto_home_questionnaire.sql`, y publicar y asignar el cuestionario de electricidad. `baseUrl` apunta a local; cámbialo al host de dev donde esté la rama.
+    **Antes:** desplegar la rama, aplicar `assistance_questionnaire_response.sql`, y publicar y asignar el cuestionario de electricidad. `baseUrl` apunta a la versión `blip` de dev.
 
     **Cuidado:** la carpeta `CREA CASO Y ENVÍA A TELASIST` crea casos reales en el ambiente. No la corras en lote.
 
