@@ -1,0 +1,2469 @@
+diff --git a/apiserver/ix/app.py b/apiserver/ix/app.py
+index 65243f74..b98478c1 100644
+--- a/apiserver/ix/app.py
++++ b/apiserver/ix/app.py
+@@ -313,6 +313,7 @@ from ix.apps.assistance_cases.additional_data import endpoints as additional_dat
+ from ix.apps.automatic_closing import endpoints as automatic_closing_ticket
+ from ix.apps.assistance_assignment_status import endpoint as endpoint_assignment_status
+ from ix.apps.non_auto.endpoints import get_all_non_auto_cases
++from ix.apps.non_auto.home.endpoints import evaluate_home_exclusions, validate_home_policy
+  
+ from ix.boletas_informativas.auto_relevo.api.auto_relevo_products import auto_relevo_products_routes
+ 
+diff --git a/apiserver/ix/apps/non_auto/home/__init__.py b/apiserver/ix/apps/non_auto/home/__init__.py
+new file mode 100644
+index 00000000..e69de29b
+diff --git a/apiserver/ix/apps/non_auto/home/definitions.py b/apiserver/ix/apps/non_auto/home/definitions.py
+new file mode 100644
+index 00000000..9a46dcca
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/definitions.py
+@@ -0,0 +1,74 @@
++import logging
++from collections.abc import Mapping
++from dataclasses import dataclass
++
++from flask import g
++
++from ix.config import config
++from ix.models.service_id_map import ServiceIdMap
++from ix.svc.telasist.enums import ServiceType
++from ix.tools.definitions.whats_app import (
++    ELECTRICIAN_SUPPLIER_ASSIGNMENT_IMMEDIATE,
++    ELECTRICIAN_SUPPLIER_ASSIGNMENT_SCHEDULED,
++    PLUMBER_SUPPLIER_ASSIGNMENT_IMMEDIATE,
++    PLUMBER_SUPPLIER_ASSIGNMENT_SCHEDULED,
++)
++
++
++@dataclass(frozen=True)
++class HomeServiceDefinition:
++    service_type: ServiceType
++    exclusions: Mapping[str, str | None]
++    template_immediate: str
++    template_scheduled: str
++    questionnaire_required: bool = True
++
++
++HOME_SERVICES: dict[ServiceType, HomeServiceDefinition] = {
++    ServiceType.PLUMBING: HomeServiceDefinition(
++        ServiceType.PLUMBING,
++        {},
++        PLUMBER_SUPPLIER_ASSIGNMENT_IMMEDIATE,
++        PLUMBER_SUPPLIER_ASSIGNMENT_SCHEDULED,
++        questionnaire_required=False,
++    ),
++    ServiceType.ELECTRICITY: HomeServiceDefinition(
++        ServiceType.ELECTRICITY,
++        {
++            "es_accesorio_o_aparato": "Sí",
++            "hay_que_romper_pared_o_piso": None,
++            "lo_causo_algo_externo": "Sí",
++        },
++        ELECTRICIAN_SUPPLIER_ASSIGNMENT_IMMEDIATE,
++        ELECTRICIAN_SUPPLIER_ASSIGNMENT_SCHEDULED,
++    ),
++}
++
++
++def get_definition(provider_service_id: int) -> HomeServiceDefinition | None:
++    return HOME_SERVICES.get(ServiceType.get_by_provider_service_id(provider_service_id))
++
++
++def _get_internal_service_codes(service_id: int) -> list[str]:
++    is_prod = str(config.IS_PROD_ENV).lower() == "true"
++    id_column = ServiceIdMap.prod_service_id if is_prod else ServiceIdMap.qa_service_id
++    rows = g.s().query(ServiceIdMap.code).filter(
++        ServiceIdMap.domain == "HOME",
++        ServiceIdMap.is_active.is_(True),
++        id_column == service_id,
++    ).all()
++    return [code for (code,) in rows]
++
++
++def get_definition_by_internal_id(service_id: int) -> HomeServiceDefinition | None:
++    codes = _get_internal_service_codes(service_id)
++    if len(codes) > 1:
++        logging.error("Multiple HOME mappings for internal service ID %s", service_id)
++        return None
++    if not codes:
++        return None
++    return next(
++        (definition for service, definition in HOME_SERVICES.items()
++         if service.service_key == codes[0]),
++        None,
++    )
+diff --git a/apiserver/ix/apps/non_auto/home/endpoints.py b/apiserver/ix/apps/non_auto/home/endpoints.py
+new file mode 100644
+index 00000000..10aa85c1
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/endpoints.py
+@@ -0,0 +1,40 @@
++from flask import g
++
++from ix.api import webserviceerror, wrappers
++from ix.apps.non_auto.home import service
++from ix.apps.non_auto.home.enums import HomeRequestError
++from ix.apps.non_auto.home.schemas import evaluate_exclusions_schema, validate_policy_schema
++from ix.config import config
++
++
++@wrappers.api_resource("/v2/wa/home/evaluate_exclusions", "POST", schema=evaluate_exclusions_schema)
++@wrappers.auth
++@wrappers.only_for(
++    config.ASSISTANCE_ADMIN, config.SUPERVISOR, config.OPERATOR,
++    config.NETWORK_LEADER, config.ASSISTANCE_DISPATCHER, config.ASSISTANCE_DISPATCHER_MEDICAL,
++    config.ASSISTANCE_DISPATCHER_VIAL,
++)
++@wrappers.doc("Evaluate home assistance exclusions")
++def evaluate_home_exclusions():
++    data = g.json
++    try:
++        decision = service.evaluate(data["service_id"], data["answers"])
++    except HomeRequestError as error:
++        raise webserviceerror.WebServiceError(400, errors=str(error)) from error
++    return {"code": 200, "data": decision.to_dict()}
++
++
++@wrappers.api_resource("/v2/wa/home/validate_policy", "POST", schema=validate_policy_schema)
++@wrappers.auth
++@wrappers.only_for(
++    config.ASSISTANCE_ADMIN, config.SUPERVISOR, config.OPERATOR,
++    config.NETWORK_LEADER, config.ASSISTANCE_DISPATCHER, config.ASSISTANCE_DISPATCHER_MEDICAL,
++    config.ASSISTANCE_DISPATCHER_VIAL,
++)
++@wrappers.doc("Validate a home insurance policy")
++def validate_home_policy():
++    try:
++        decision = service.validate_policy(g.json)
++    except HomeRequestError as error:
++        raise webserviceerror.WebServiceError(400, errors=str(error)) from error
++    return {"code": 200, "data": decision.to_dict()}
+diff --git a/apiserver/ix/apps/non_auto/home/enums.py b/apiserver/ix/apps/non_auto/home/enums.py
+new file mode 100644
+index 00000000..282c0910
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/enums.py
+@@ -0,0 +1,34 @@
++from dataclasses import dataclass
++from enum import Enum
++
++
++class HomeResult(str, Enum):
++    CONTINUE = "CONTINUE"
++    RETRY = "RETRY"
++    AGENT = "AGENT"
++
++
++class HomeReason(str, Enum):
++    EXCLUDED = "EXCLUDED"
++    INVALID_DATA = "INVALID_DATA"
++    POLICY_NOT_ELIGIBLE = "POLICY_NOT_ELIGIBLE"
++    OPEN_CASE = "OPEN_CASE"
++    SCHEDULE_NOT_ALLOWED = "SCHEDULE_NOT_ALLOWED"
++    UPSTREAM_UNAVAILABLE = "UPSTREAM_UNAVAILABLE"
++    CONFIG_ERROR = "CONFIG_ERROR"
++
++
++@dataclass(frozen=True)
++class HomeDecision:
++    result: HomeResult
++    reason: HomeReason | None = None
++
++    def to_dict(self) -> dict:
++        return {
++            "result": self.result.value,
++            "reason": self.reason.value if self.reason is not None else None,
++        }
++
++
++class HomeRequestError(ValueError):
++    pass
+diff --git a/apiserver/ix/apps/non_auto/home/exclusions.py b/apiserver/ix/apps/non_auto/home/exclusions.py
+new file mode 100644
+index 00000000..28688d17
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/exclusions.py
+@@ -0,0 +1,72 @@
++import logging
++
++from ix.apps.dynamic_forms.services import SELECTION_FIELD_TYPES
++from ix.apps.non_auto.home.definitions import HomeServiceDefinition
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeRequestError, HomeResult
++from ix.apps.non_auto.home.questionnaire import (
++    answered_fields,
++    can_be_visible,
++    enabled_fields,
++    normalize,
++    visible_fields,
++)
++
++
++def _selection_options(fields: dict) -> dict[str, set[str]]:
++    return {
++        code: {normalize(option["value"]) for option in field.get("options", [])}
++        for code, field in fields.items()
++        if field.get("type") in SELECTION_FIELD_TYPES
++    }
++
++
++def _valid_configuration(exclusions: dict, fields: dict, options: dict) -> bool:
++    for code, trigger in exclusions.items():
++        if code not in fields:
++            logging.error("Missing HOME questionnaire field %s", code)
++            return False
++        if trigger is None:
++            continue
++        if not can_be_visible(code, fields):
++            logging.error("Unreachable HOME exclusion field %s", code)
++            return False
++        if normalize(trigger) not in options.get(code, set()):
++            logging.error("Missing HOME exclusion option for %s", code)
++            return False
++    return True
++
++
++def _validate_answers(exclusions: dict, fields: dict, options: dict, answers: dict) -> dict:
++    if answers.keys() - fields.keys():
++        raise HomeRequestError("El cuestionario contiene códigos de respuesta desconocidos")
++    visible = visible_fields(fields, answers)
++    provided = answered_fields(visible, answers)
++    for code, field in visible.items():
++        if code not in provided:
++            if field.get("required") or code in exclusions:
++                raise HomeRequestError(f"Falta la respuesta para {code}")
++        elif code in options and normalize(provided[code]) not in options[code]:
++            raise HomeRequestError(f"Opción inválida para {code}")
++    return provided
++
++
++def evaluate_exclusions(
++    definition: HomeServiceDefinition, questionnaire: dict | None, answers: dict[str, str]
++) -> HomeDecision:
++    if questionnaire is None:
++        if definition.questionnaire_required:
++            logging.error("Missing HOME questionnaire for %s", definition.service_type.service_key)
++            return HomeDecision(HomeResult.AGENT, HomeReason.CONFIG_ERROR)
++        return HomeDecision(HomeResult.CONTINUE)
++
++    fields = enabled_fields(questionnaire)
++    options = _selection_options(fields)
++    exclusions = definition.exclusions
++    if not _valid_configuration(exclusions, fields, options):
++        return HomeDecision(HomeResult.AGENT, HomeReason.CONFIG_ERROR)
++
++    provided = _validate_answers(exclusions, fields, options, answers)
++    for code, trigger in exclusions.items():
++        if trigger is not None and code in provided and normalize(provided[code]) == normalize(trigger):
++            return HomeDecision(HomeResult.AGENT, HomeReason.EXCLUDED)
++    return HomeDecision(HomeResult.CONTINUE)
+diff --git a/apiserver/ix/apps/non_auto/home/policy_validation.py b/apiserver/ix/apps/non_auto/home/policy_validation.py
+new file mode 100644
+index 00000000..2b58f0ca
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/policy_validation.py
+@@ -0,0 +1,94 @@
++import logging
++import re
++from collections.abc import Callable
++from datetime import date
++from json import JSONDecodeError
++
++import requests
++
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeRequestError, HomeResult
++from ix.tools.services.chubb_home_policy import ChubbHomePolicy
++
++
++def _required_text(data: dict, field: str) -> str:
++    value = data.get(field)
++    if not isinstance(value, str) or not value.strip():
++        raise HomeRequestError("Datos de póliza inválidos")
++    return value.strip()
++
++
++def _s6_payload(data: dict) -> dict:
++    birth_date = _required_text(data, "birth_date")
++    try:
++        born = date.fromisoformat(birth_date)
++    except ValueError:
++        raise HomeRequestError("Datos de póliza inválidos") from None
++    if born.isoformat() != birth_date:
++        raise HomeRequestError("Datos de póliza inválidos")
++    return {
++        "Source": "s6",
++        "Policy": _required_text(data, "policy_number").upper(),
++        "DayBorn": born.day,
++        "YearBorn": born.year,
++        "ZipCode": _required_text(data, "zip_code"),
++    }
++
++
++def _chubbnet_payload(data: dict) -> dict:
++    return {
++        "Policy": _required_text(data, "policy_number").upper(),
++        "insured": {
++            "insuredNumber": _required_text(data, "insured_number"),
++            "address": {"zipCode": _required_text(data, "zip_code")},
++        },
++    }
++
++
++POLICY_STRATEGIES: dict[str, Callable[[dict], dict]] = {
++    "S6": _s6_payload,
++    "CHUBBNET": _chubbnet_payload,
++}
++
++
++def _supported_item(value: object) -> bool:
++    if isinstance(value, int) and not isinstance(value, bool):
++        return value == 1
++    if isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]+", value.strip()):
++        return bool(re.fullmatch(r"\+?0*1", value.strip()))
++    raise HomeRequestError("Datos de póliza inválidos")
++
++
++def _validate_payload(payload: dict) -> HomeDecision:
++    masked_policy = f"****{payload['Policy'][-4:]}"
++    try:
++        response = ChubbHomePolicy().validate_policy(payload)
++    except requests.HTTPError as error:
++        if error.response is not None:
++            status = error.response.status_code
++            logging.warning("Chubb policy %s HTTP %s", masked_policy, status)
++            reason = HomeReason.INVALID_DATA if status in {400, 404, 422} else HomeReason.UPSTREAM_UNAVAILABLE
++            return HomeDecision(HomeResult.RETRY, reason)
++        logging.warning("Chubb policy %s %s", masked_policy, type(error).__name__)
++        return HomeDecision(HomeResult.RETRY, HomeReason.UPSTREAM_UNAVAILABLE)
++    except (requests.RequestException, JSONDecodeError) as error:
++        logging.warning("Chubb policy %s %s", masked_policy, type(error).__name__)
++        return HomeDecision(HomeResult.RETRY, HomeReason.UPSTREAM_UNAVAILABLE)
++
++    if not isinstance(response, dict):
++        logging.warning("Chubb policy %s %s", masked_policy, type(response).__name__)
++        return HomeDecision(HomeResult.RETRY, HomeReason.UPSTREAM_UNAVAILABLE)
++    if response.get("isSuccess") is True:
++        return HomeDecision(HomeResult.CONTINUE)
++    return HomeDecision(HomeResult.RETRY, HomeReason.INVALID_DATA)
++
++
++def validate_customer_policy(data: dict) -> HomeDecision:
++    policy_type = _required_text(data, "policy_type").upper()
++    strategy = POLICY_STRATEGIES.get(policy_type)
++    if strategy is None:
++        raise HomeRequestError("Datos de póliza inválidos")
++
++    payload = strategy(data)
++    if policy_type == "CHUBBNET" and not _supported_item(data.get("item_number")):
++        return HomeDecision(HomeResult.RETRY, HomeReason.INVALID_DATA)
++    return _validate_payload(payload)
+diff --git a/apiserver/ix/apps/non_auto/home/questionnaire.py b/apiserver/ix/apps/non_auto/home/questionnaire.py
+new file mode 100644
+index 00000000..824027f8
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/questionnaire.py
+@@ -0,0 +1,77 @@
++import unicodedata
++
++from ix.apps.dynamic_forms.services import DynamicFormsService
++from ix.apps.non_auto.home.enums import HomeRequestError
++
++
++def get_home_questionnaire(service_id: int) -> dict | None:
++    return DynamicFormsService().resolve_form_by_service(service_id)
++
++
++def normalize(value: str) -> str:
++    decomposed = unicodedata.normalize("NFD", value.strip().casefold())
++    return "".join(char for char in decomposed if not unicodedata.combining(char))
++
++
++def enabled_fields(questionnaire: dict) -> dict[str, dict]:
++    return {
++        field["code"]: field
++        for tab in questionnaire["tabs"]
++        for field in tab["fields"]
++        if field.get("code") and field.get("enabled", True)
++    }
++
++
++def _is_visible(code: str, fields: dict, answers: dict | None, ancestors: frozenset) -> bool:
++    field = fields.get(code)
++    if field is None or field.get("isHidden") or code in ancestors:
++        return False
++    condition = field.get("visibleIf")
++    if not condition:
++        return True
++    parent_code = condition.get("fieldCode")
++    if not _is_visible(parent_code, fields, answers, ancestors | {code}):
++        return False
++    if answers is None:
++        return True
++    answer = answers.get(parent_code)
++    return (
++        isinstance(answer, str)
++        and bool(answer.strip())
++        and normalize(answer) == normalize(condition["value"])
++    )
++
++
++def can_be_visible(code: str, fields: dict) -> bool:
++    return _is_visible(code, fields, None, frozenset())
++
++
++def visible_fields(fields: dict, answers: dict) -> dict[str, dict]:
++    return {
++        code: field for code, field in fields.items()
++        if _is_visible(code, fields, answers, frozenset())
++    }
++
++
++def answered_fields(fields: dict, answers: dict) -> dict[str, str]:
++    provided = {}
++    for code in fields:
++        if code not in answers:
++            continue
++        answer = answers[code]
++        if not isinstance(answer, str):
++            raise HomeRequestError(f"Se esperaba texto para {code}")
++        if answer.strip():
++            provided[code] = answer
++    return provided
++
++
++def build_snapshot(questionnaire: dict, answers: dict) -> dict:
++    fields = visible_fields(enabled_fields(questionnaire), answers)
++    return {
++        "form_id": questionnaire["id"],
++        "answers": [
++            {"code": code, "question": fields[code]["label"], "answer": answer}
++            for code, answer in answered_fields(fields, answers).items()
++        ],
++    }
+diff --git a/apiserver/ix/apps/non_auto/home/scheduling.py b/apiserver/ix/apps/non_auto/home/scheduling.py
+new file mode 100644
+index 00000000..da69a1b3
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/scheduling.py
+@@ -0,0 +1,31 @@
++from datetime import datetime, time
++
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeResult
++from ix.config import config
++from ix.utils.constants import SUNDAY
++
++
++def _local_schedule(value: str) -> datetime:
++    date = datetime.fromisoformat(value)
++    if date.tzinfo is None:
++        return config.K2_TIMEZONE.localize(date)
++    return date.astimezone(config.K2_TIMEZONE)
++
++
++def check_schedule(
++    programado: str | None, fecha_programada: str | None, now: datetime
++) -> tuple[HomeDecision, str | None]:
++    if (programado or "").strip().casefold() != "si":
++        return HomeDecision(HomeResult.CONTINUE), None
++
++    rejected = HomeDecision(HomeResult.RETRY, HomeReason.SCHEDULE_NOT_ALLOWED), None
++    try:
++        date = _local_schedule(fecha_programada or "")
++    except ValueError:
++        return rejected
++
++    if date <= now.astimezone(config.K2_TIMEZONE) or date.weekday() == SUNDAY:
++        return rejected
++    if not time(9) <= date.time() <= time(18):
++        return rejected
++    return HomeDecision(HomeResult.CONTINUE), date.strftime("%Y-%m-%dT%H:%M:%S")
+diff --git a/apiserver/ix/apps/non_auto/home/schemas.py b/apiserver/ix/apps/non_auto/home/schemas.py
+new file mode 100644
+index 00000000..18b415ce
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/schemas.py
+@@ -0,0 +1,19 @@
++evaluate_exclusions_schema = {
++    "service_id": {"type": "integer", "required": True},
++    "answers": {
++        "type": "dict",
++        "required": True,
++        "keysrules": {"type": "string"},
++        "valuesrules": {"type": "string"},
++    },
++}
++
++validate_policy_schema = {
++    "service_id": {"type": "integer", "required": True},
++    "policy_type": {"type": "string", "required": True},
++    "policy_number": {"type": "string", "required": True},
++    "zip_code": {"type": "string", "required": True},
++    "birth_date": {"type": "string", "nullable": True},
++    "insured_number": {"type": "string", "nullable": True},
++    "item_number": {"type": ["integer", "string"], "nullable": True},
++}
+diff --git a/apiserver/ix/apps/non_auto/home/service.py b/apiserver/ix/apps/non_auto/home/service.py
+new file mode 100644
+index 00000000..a270412a
+--- /dev/null
++++ b/apiserver/ix/apps/non_auto/home/service.py
+@@ -0,0 +1,101 @@
++from dataclasses import dataclass, field
++from datetime import datetime
++
++from flask import g
++
++from ix.apps.non_auto.home.definitions import get_definition
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeRequestError, HomeResult
++from ix.apps.non_auto.home.exclusions import evaluate_exclusions
++from ix.apps.non_auto.home.policy_validation import validate_customer_policy
++from ix.apps.non_auto.home.questionnaire import build_snapshot, get_home_questionnaire
++from ix.apps.non_auto.home.scheduling import check_schedule
++from ix.config import config
++from ix.whatsApp.utils.non_auto_utils import resolve_internal_service_id
++from ix.whatsApp.utils.utils import (
++    CANNOT_VALIDATE_POLICY_RESPONSE,
++    OPEN_CASE_RESPONSE,
++    review_home_coverage,
++    review_home_policy,
++)
++
++
++@dataclass(frozen=True)
++class CreationCheck:
++    rejection: HomeDecision | None = None
++    updates: dict = field(default_factory=dict)
++
++
++def _require_definition(service_id: int):
++    definition = get_definition(service_id)
++    if definition is None:
++        raise HomeRequestError("Servicio de hogar desconocido")
++    return definition
++
++
++def _internal_id(service_id: int) -> int:
++    return resolve_internal_service_id("HOME", service_id, config.IS_PROD_ENV)
++
++
++def evaluate(service_id: int, answers: dict) -> HomeDecision:
++    definition = _require_definition(service_id)
++    questionnaire = get_home_questionnaire(_internal_id(service_id))
++    return evaluate_exclusions(definition, questionnaire, answers)
++
++
++def _review_policy_detail(policy_number: str) -> dict | None:
++    policy = {"ClaveId": "", "PolizaId": policy_number.strip().upper()}
++    request_body = g.pop("json", None)
++    g.json = {}
++    try:
++        return review_home_policy(policy, g.current_user.id)
++    finally:
++        g.pop("json")
++        if request_body is not None:
++            g.json = request_body
++
++
++def validate_policy(data: dict) -> HomeDecision:
++    service_id = data["service_id"]
++    _require_definition(service_id)
++    decision = validate_customer_policy(data)
++    if decision.result != HomeResult.CONTINUE:
++        return decision
++
++    internal_id = _internal_id(service_id)
++    policy = _review_policy_detail(data["policy_number"])
++    coverage = review_home_coverage(policy, internal_id)
++    if coverage == OPEN_CASE_RESPONSE:
++        return HomeDecision(HomeResult.AGENT, HomeReason.OPEN_CASE)
++    if coverage == CANNOT_VALIDATE_POLICY_RESPONSE:
++        return HomeDecision(HomeResult.RETRY, HomeReason.UPSTREAM_UNAVAILABLE)
++    if coverage.get("code") == 200:
++        return HomeDecision(HomeResult.CONTINUE)
++    return HomeDecision(HomeResult.AGENT, HomeReason.POLICY_NOT_ELIGIBLE)
++
++
++def prepare_creation(data: dict, now: datetime) -> CreationCheck:
++    if data.get("meli_folio") or data.get("folio"):
++        return CreationCheck()
++
++    service_id = data["Servicio"]
++    definition = get_definition(service_id)
++    if definition is None or not definition.questionnaire_required:
++        return CreationCheck()
++
++    answers = data.get("cuestionario")
++    if not answers:
++        raise HomeRequestError("Falta el cuestionario")
++
++    questionnaire = get_home_questionnaire(_internal_id(service_id))
++    exclusions = evaluate_exclusions(definition, questionnaire, answers)
++    if exclusions.result != HomeResult.CONTINUE:
++        return CreationCheck(rejection=exclusions)
++
++    schedule, scheduled_date = check_schedule(data.get("programado"), data.get("fecha_programada"), now)
++    if schedule.result != HomeResult.CONTINUE:
++        return CreationCheck(rejection=schedule)
++
++    updates = {"questionnaire": build_snapshot(questionnaire, answers)}
++    if scheduled_date is not None:
++        updates["fecha_programada"] = scheduled_date
++    return CreationCheck(updates=updates)
+diff --git a/apiserver/ix/enums/questionnaire.py b/apiserver/ix/enums/questionnaire.py
+index 61786aae..f52de517 100644
+--- a/apiserver/ix/enums/questionnaire.py
++++ b/apiserver/ix/enums/questionnaire.py
+@@ -11,4 +11,9 @@ class WheelEnum(Enum):
+ class VehicleLocationEnum(Enum):
+     DOMICILIO = "Domicilio"
+     VIA_PUBLICA = "Vía Pública"
+-    ESTACIONAMIENTO = "Estacionamiento"
+\ No newline at end of file
++    ESTACIONAMIENTO = "Estacionamiento"
++
++
++class QuestionnaireSource(Enum):
++    WHATSAPP = "WHATSAPP"
++    ADMIN = "ADMIN"
+diff --git a/apiserver/ix/models/__init__.py b/apiserver/ix/models/__init__.py
+index 213940b9..12585221 100644
+--- a/apiserver/ix/models/__init__.py
++++ b/apiserver/ix/models/__init__.py
+@@ -77,6 +77,7 @@ from .crane_service import CraneService
+ from .dispatcher_list import DispatcherList
+ from .dispatcher_skill import DispatcherSkill
+ from .dispatcher_skill_location import DispatcherSkillLocation
++from .assistance_questionnaire_response import AssistanceQuestionnaireResponse
+ from .non_auto_assistance_case import NonAutoAssistanceCase
+ 
+ 
+diff --git a/apiserver/ix/models/assistance_questionnaire_response.py b/apiserver/ix/models/assistance_questionnaire_response.py
+new file mode 100644
+index 00000000..75172616
+--- /dev/null
++++ b/apiserver/ix/models/assistance_questionnaire_response.py
+@@ -0,0 +1,33 @@
++from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, JSON, String, UniqueConstraint, text
++
++from ix.app import database
++from ix.models.base import Base
++
++
++class AssistanceQuestionnaireResponse(database.Model, Base):
++    __tablename__ = "assistance_questionnaire_response"
++
++    id = Column(Integer, primary_key=True, autoincrement=True)
++    assistance_case_id = Column(
++        Integer, ForeignKey("assistance_case.id", name="fk_aqr_case"), nullable=False
++    )
++    form_id = Column(
++        Integer, ForeignKey("dynamic_forms.id", name="fk_aqr_form"), nullable=False
++    )
++    service_id = Column(
++        Integer, ForeignKey("assistance_service.id", name="fk_aqr_service"), nullable=False
++    )
++    source = Column(String(20), nullable=False)
++    answers = Column(JSON(none_as_null=True), nullable=False)
++    created_by = Column(
++        Integer, ForeignKey("user_.id", name="fk_aqr_user"), nullable=False
++    )
++    created_at = Column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
++
++    __table_args__ = (
++        UniqueConstraint("assistance_case_id", "form_id", name="uq_aqr_case_form"),
++        Index("ix_aqr_form", "form_id"),
++        Index("ix_aqr_service", "service_id"),
++        Index("ix_aqr_created_by", "created_by"),
++        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"},
++    )
+diff --git a/apiserver/ix/svc/telasist/builders.py b/apiserver/ix/svc/telasist/builders.py
+index 6eb6f363..b1d6d4da 100644
+--- a/apiserver/ix/svc/telasist/builders.py
++++ b/apiserver/ix/svc/telasist/builders.py
+@@ -364,8 +364,12 @@ class CanonicalBuilder:
+         email = DataMapper.format_email(self._email or self.assistance_case.email)
+ 
+         extracted_data = self._extract_service_specific_data()
+-        descripcion = self._build_descripcion_servicio(extracted_data["tipo_fuga"])
+-        tipo_falla = self._build_tipo_falla(extracted_data["tipo_fuga"])
++        descripcion = ((self.ticket or {}).get("descripcion") or "").strip()
++        if descripcion and not self._is_meli_case():
++            tipo_falla = self._service_type.failure_type
++        else:
++            descripcion = self._build_descripcion_servicio(extracted_data["tipo_fuga"])
++            tipo_falla = self._build_tipo_falla(extracted_data["tipo_fuga"])
+         lugar_falla = self._build_lugar_falla(extracted_data["lugar_dano"])
+ 
+         # Si el canal (ej. MELI) indicó quién recibe al prestador en el domicilio
+diff --git a/apiserver/ix/svc/telasist/enums.py b/apiserver/ix/svc/telasist/enums.py
+index e2cb0bd9..93e5c7c8 100644
+--- a/apiserver/ix/svc/telasist/enums.py
++++ b/apiserver/ix/svc/telasist/enums.py
+@@ -43,15 +43,16 @@ class ServiceType(Enum):
+         self.failure_type = failure_type
+ 
+     def get_service_id(self, is_prod_env: bool) -> int:
+-        row = (
++        rows = (
+             g.s().query(ServiceIdMap)
+             .filter(
+                 ServiceIdMap.domain == "HOME",
+                 ServiceIdMap.code == self.service_key,
+                 ServiceIdMap.is_active == True,
+             )
+-            .first()
++            .all()
+         )
++        row = next((row for row in rows if row.code == self.service_key), None)
+         if not row:
+             raise ValueError(f"No service ID found for {self.service_key}")
+         is_prod = str(is_prod_env).lower() == "true"
+diff --git a/apiserver/ix/svc/telasist/mappers.py b/apiserver/ix/svc/telasist/mappers.py
+index 71f2fc96..d573c2c8 100644
+--- a/apiserver/ix/svc/telasist/mappers.py
++++ b/apiserver/ix/svc/telasist/mappers.py
+@@ -136,11 +136,11 @@ class ServiceMapper:
+     
+     @staticmethod
+     def get_description(service_id: int) -> str:
+-        return ServiceType.get_by_service_id(service_id).description
++        return ServiceMapper.get_service_type(service_id).description
+     
+     @staticmethod
+     def get_failure_type(service_id: int) -> str:
+-        return ServiceType.get_by_service_id(service_id).failure_type
++        return ServiceMapper.get_service_type(service_id).failure_type
+     
+     @staticmethod
+     def get_service_type(service_id: int) -> ServiceType:
+diff --git a/apiserver/ix/tests/non_auto/__init__.py b/apiserver/ix/tests/non_auto/__init__.py
+new file mode 100644
+index 00000000..e69de29b
+diff --git a/apiserver/ix/tests/non_auto/conftest.py b/apiserver/ix/tests/non_auto/conftest.py
+new file mode 100644
+index 00000000..ca549559
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/conftest.py
+@@ -0,0 +1,27 @@
++from collections.abc import Callable
++
++import pytest
++
++from ix.svc.telasist.config import TelasistConfig
++from ix.svc.telasist.enums import ServiceType
++
++
++@pytest.fixture
++def patch_service_type(monkeypatch) -> Callable[[ServiceType], None]:
++    def patch(service_type: ServiceType) -> None:
++        service_ids = {
++            ServiceType.PLUMBING: TelasistConfig.SERVICE_ID_PLOMERIA,
++            ServiceType.ELECTRICITY: 455,
++        }
++        monkeypatch.setattr(
++            ServiceType,
++            "get_service_id",
++            lambda service, is_prod_env: service_ids.get(service, -1),
++        )
++        monkeypatch.setattr(
++            ServiceType,
++            "get_by_provider_service_id",
++            classmethod(lambda cls, provider_service_id: service_type if provider_service_id == 484 else None),
++        )
++
++    return patch
+diff --git a/apiserver/ix/tests/non_auto/test_canonical_builder_home.py b/apiserver/ix/tests/non_auto/test_canonical_builder_home.py
+new file mode 100644
+index 00000000..a10e19a8
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_canonical_builder_home.py
+@@ -0,0 +1,85 @@
++from types import SimpleNamespace
++
++import pytest
++
++from ix.app import app
++from ix.svc.telasist.builders import CanonicalBuilder, MELI_FAILURE_DESCRIPTIONS
++from ix.svc.telasist.config import TelasistConfig
++from ix.svc.telasist.enums import ServiceType
++from ix.svc.telasist.mappers import ServiceMapper
++
++
++@pytest.fixture
++def assistance_case():
++    return SimpleNamespace(
++        id=123,
++        customer_first_name="Ana",
++        customer_last_name="García",
++        phone="5551234567",
++        email="ana@example.com",
++        member_comment="",
++        street="",
++        postal_code="",
++        suburb="",
++    )
++
++
++def test_canonical_builder_extracts_plumbing_failure_and_location(assistance_case, patch_service_type):
++    patch_service_type(ServiceType.PLUMBING)
++    assistance_case.member_comment = (
++        "¿Qué tipo de fuga es? Agua\n"
++        "¿En qué parte del domicilio se encuentra el daño? Cocina"
++    )
++    ticket = {"service_id": TelasistConfig.SERVICE_ID_PLOMERIA}
++
++    with app.app_context():
++        detail = CanonicalBuilder(assistance_case, ticket=ticket).build()["detalleServicio"]
++
++    assert detail["tipoFalla"] == "Fuga de agua"
++    assert detail["descripcionServicio"] == "Plomeria - Fuga de agua"
++    assert detail["lugarFalla"] == "Cocina"
++
++
++def test_canonical_builder_uses_meli_failure_catalog(assistance_case, patch_service_type):
++    patch_service_type(ServiceType.ELECTRICITY)
++    provider_service_id = 484
++    ticket = {"provider_service_id": provider_service_id, "meli_folio": "MELI-123", "descripcion": "Ignorar"}
++
++    with app.app_context():
++        detail = CanonicalBuilder(assistance_case, ticket=ticket).build()["detalleServicio"]
++
++    assert detail["descripcionServicio"] == MELI_FAILURE_DESCRIPTIONS[provider_service_id]
++    assert detail["tipoFalla"] == MELI_FAILURE_DESCRIPTIONS[provider_service_id]
++
++
++@pytest.mark.parametrize(
++    ("map_service", "expected"),
++    [
++        (ServiceMapper.get_description, "Electricidad"),
++        (ServiceMapper.get_failure_type, "Falla eléctrica"),
++    ],
++)
++def test_service_mapper_electricity(patch_service_type, map_service, expected):
++    patch_service_type(ServiceType.ELECTRICITY)
++
++    assert map_service(455) == expected
++
++
++@pytest.mark.parametrize(("description", "expected", "failure"), [
++    ("No hay luz en la cocina", "No hay luz en la cocina", "Falla eléctrica"),
++    ("   ", "Electricidad - Cortocircuito", "Cortocircuito"),
++    (None, "Electricidad - Cortocircuito", "Cortocircuito"),
++])
++def test_electricity_description(assistance_case, patch_service_type, description, expected, failure):
++    patch_service_type(ServiceType.ELECTRICITY)
++    assistance_case.member_comment = "¿Tipo de falla? Cortocircuito\n¿En qué parte del domicilio? Cocina"
++    ticket = {"service_id": 455}
++    if description is not None:
++        ticket["descripcion"] = description
++
++    with app.app_context():
++        detail = CanonicalBuilder(assistance_case, ticket=ticket).build()["detalleServicio"]
++
++    assert detail["descripcionServicio"] == expected
++    assert detail["tipoFalla"] == failure
++    assert detail["lugarFalla"] == "Cocina"
+diff --git a/apiserver/ix/tests/non_auto/test_definitions.py b/apiserver/ix/tests/non_auto/test_definitions.py
+new file mode 100644
+index 00000000..5a7dd876
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_definitions.py
+@@ -0,0 +1,80 @@
++from unittest.mock import MagicMock
++
++import pytest
++from flask import Flask, g
++
++from ix.apps.non_auto.home import definitions, questionnaire
++from ix.svc.telasist.enums import ServiceType
++from ix.tools.definitions.whats_app import (
++    PLUMBER_SUPPLIER_ASSIGNMENT_IMMEDIATE,
++    PLUMBER_SUPPLIER_ASSIGNMENT_SCHEDULED,
++)
++
++
++def test_registry():
++    assert set(definitions.HOME_SERVICES) == {ServiceType.PLUMBING, ServiceType.ELECTRICITY}
++    electricity = definitions.HOME_SERVICES[ServiceType.ELECTRICITY]
++    assert electricity.service_type is ServiceType.ELECTRICITY
++    assert electricity.questionnaire_required is True
++    assert electricity.exclusions == {
++        "es_accesorio_o_aparato": "Sí",
++        "hay_que_romper_pared_o_piso": None,
++        "lo_causo_algo_externo": "Sí",
++    }
++    assert electricity.template_immediate == "electrician_immediate"
++    assert electricity.template_scheduled == "electrician_assignment"
++    plumbing = definitions.HOME_SERVICES[ServiceType.PLUMBING]
++    assert plumbing.exclusions == {}
++    assert plumbing.questionnaire_required is False
++    assert plumbing.template_immediate == PLUMBER_SUPPLIER_ASSIGNMENT_IMMEDIATE
++    assert plumbing.template_scheduled == PLUMBER_SUPPLIER_ASSIGNMENT_SCHEDULED
++
++
++def test_provider_id(patch_service_type):
++    patch_service_type(ServiceType.ELECTRICITY)
++    assert definitions.get_definition(484) is definitions.HOME_SERVICES[ServiceType.ELECTRICITY]
++    assert definitions.get_definition(999) is None
++    patch_service_type(ServiceType.HANDYMAN)
++    assert definitions.get_definition(484) is None
++
++
++@pytest.mark.parametrize(
++    "codes, expected",
++    [
++        ([], None),
++        (["HANDYMAN"], None),
++        (["ELECTRICIDAD"], ServiceType.ELECTRICITY),
++        (["PLOMERIA", "ELECTRICIDAD"], None),
++        (["PLOMERIA", "PLOMERIA"], None),
++    ],
++)
++def test_internal_id(monkeypatch, caplog, codes, expected):
++    lookup = MagicMock(return_value=codes)
++    monkeypatch.setattr(definitions, "_get_internal_service_codes", lookup)
++    assert definitions.get_definition_by_internal_id(455) is definitions.HOME_SERVICES.get(expected)
++    lookup.assert_called_once_with(455)
++    assert bool([record for record in caplog.records if record.levelname == "ERROR"]) == (len(codes) >= 2)
++
++
++@pytest.mark.parametrize("flag, column", [("TrUe", "prod_service_id"), (True, "prod_service_id"), (False, "qa_service_id"), (None, "qa_service_id")])
++def test_internal_lookup_filters(monkeypatch, flag, column):
++    monkeypatch.setattr(definitions.config, "IS_PROD_ENV", flag)
++    with Flask(__name__).app_context():
++        g.s = MagicMock()
++        query = g.s.return_value.query
++        query.return_value.filter.return_value.all.return_value = [("ELECTRICIDAD",)]
++        assert definitions._get_internal_service_codes(455) == ["ELECTRICIDAD"]
++        model = definitions.ServiceIdMap
++        query.assert_called_once_with(model.code)
++        filters = query.return_value.filter.call_args.args
++        expected = model.domain == "HOME", model.is_active.is_(True), getattr(model, column) == 455
++        assert len(filters) == len(expected)
++        assert all(actual.compare(wanted) for actual, wanted in zip(filters, expected))
++
++
++@pytest.mark.parametrize("form", [None, {"id": 42, "tabs": []}])
++def test_questionnaire_adapter(monkeypatch, form):
++    resolve = MagicMock(return_value=form)
++    monkeypatch.setattr(questionnaire.DynamicFormsService, "resolve_form_by_service", resolve)
++    assert questionnaire.get_home_questionnaire(455) is form
++    resolve.assert_called_once_with(455)
+diff --git a/apiserver/ix/tests/non_auto/test_exclusions.py b/apiserver/ix/tests/non_auto/test_exclusions.py
+new file mode 100644
+index 00000000..755eeed5
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_exclusions.py
+@@ -0,0 +1,134 @@
++import pytest
++
++from ix.apps.non_auto.home.definitions import HOME_SERVICES
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeRequestError, HomeResult
++from ix.apps.non_auto.home.exclusions import evaluate_exclusions
++from ix.apps.non_auto.home.questionnaire import build_snapshot
++from ix.svc.telasist.enums import ServiceType
++
++
++ACCESSORY = "es_accesorio_o_aparato"
++WALL = "hay_que_romper_pared_o_piso"
++EXTERNAL = "lo_causo_algo_externo"
++ELECTRICITY = HOME_SERVICES[ServiceType.ELECTRICITY]
++CONTINUE = HomeDecision(HomeResult.CONTINUE)
++
++
++def field(code, **kwargs):
++    return {
++        "code": code, "label": code, "type": "Selection",
++        "required": False, "enabled": True, "visibleIf": None,
++        "options": [{"value": "No"}, {"value": "Si"}], **kwargs,
++    }
++
++
++@pytest.fixture
++def form():
++    return {"id": 42, "tabs": [{"fields": [field(ACCESSORY), field(WALL)]},
++                               {"fields": [field(EXTERNAL)]}]}
++
++
++@pytest.fixture
++def answers():
++    return dict.fromkeys((ACCESSORY, WALL, EXTERNAL), "No")
++
++
++@pytest.mark.parametrize(
++    "changes, excluded",
++    [({}, False), ({ACCESSORY: "Sí"}, True), ({EXTERNAL: "Sí"}, True),
++     ({WALL: "Sí"}, False), ({ACCESSORY: "Si"}, True), ({ACCESSORY: "  SÍ  "}, True)],
++)
++def test_exclusion(form, answers, changes, excluded):
++    decision = evaluate_exclusions(ELECTRICITY, form, answers | changes)
++    expected = HomeDecision(HomeResult.AGENT, HomeReason.EXCLUDED) if excluded else CONTINUE
++    assert decision == expected
++    assert decision.to_dict() == ({"result": "AGENT", "reason": "EXCLUDED"} if excluded else {"result": "CONTINUE", "reason": None})
++
++
++@pytest.mark.parametrize("problem", ["no_form", "missing_code", "missing_option", "disabled"])
++def test_configuration_precedes_answers(form, caplog, problem):
++    fields = form["tabs"][0]["fields"]
++    if problem == "no_form":
++        form = None
++    elif problem == "missing_code":
++        fields.pop(0)
++    elif problem == "missing_option":
++        fields[0]["options"].pop()
++    else:
++        fields[0]["enabled"] = False
++    assert evaluate_exclusions(ELECTRICITY, form, {"unknown": 17}) == HomeDecision(
++        HomeResult.AGENT, HomeReason.CONFIG_ERROR
++    )
++    assert any(record.levelname == "ERROR" for record in caplog.records)
++
++
++def test_optional_questionnaire():
++    assert evaluate_exclusions(HOME_SERVICES[ServiceType.PLUMBING], None, {}) == CONTINUE
++
++
++@pytest.mark.parametrize("problem", ["missing_rule", "missing_required", "unknown", "invalid_option", "disabled", "empty", "spaces", "non_string"])
++def test_invalid_answers_precede_exclusion(form, answers, problem):
++    answers[ACCESSORY] = "Sí"
++    fields = form["tabs"][1]["fields"]
++    if problem == "missing_rule":
++        del answers[WALL]
++    elif problem == "missing_required":
++        fields.append(field("required_extra", required=True))
++    elif problem in {"unknown", "disabled"}:
++        if problem == "disabled":
++            fields.append(field("extra", enabled=False))
++        answers["extra"] = "private response"
++    else:
++        answers[WALL] = {"invalid_option": "private response", "empty": "", "spaces": "  ", "non_string": 12345}[problem]
++    with pytest.raises(HomeRequestError) as exc:
++        evaluate_exclusions(ELECTRICITY, form, answers)
++    assert "private response" not in str(exc.value)
++    assert "12345" not in str(exc.value)
++
++
++@pytest.mark.parametrize("hidden_parent", [True, False])
++def test_transitive_visibility_and_snapshot(form, hidden_parent, caplog):
++    accessory, wall = form["tabs"][0]["fields"]
++    accessory["isHidden"] = hidden_parent
++    wall["visibleIf"] = {"fieldId": 100, "fieldCode": ACCESSORY, "value": "Sí"}
++    form["tabs"][1]["fields"][0]["visibleIf"] = {"fieldId": 200, "fieldCode": WALL, "value": "Sí"}
++    form["tabs"][1]["fields"].extend([
++        field("text", type="Text", options=[{"value": "unused"}]),
++        field("blank", type="Text"),
++    ])
++    answers = {"text": "original text", EXTERNAL: 123, WALL: "Sí",
++               ACCESSORY: "Sí" if hidden_parent else "No", "blank": "  "}
++    expected = HomeDecision(HomeResult.AGENT, HomeReason.CONFIG_ERROR) if hidden_parent else CONTINUE
++    assert evaluate_exclusions(ELECTRICITY, form, answers) == expected
++    assert evaluate_exclusions(ELECTRICITY, form, {"text": "original text", **({} if hidden_parent else {ACCESSORY: "No"})}) == expected
++    assert any(record.levelname == "ERROR" for record in caplog.records) == hidden_parent
++    visible = [] if hidden_parent else [{"code": ACCESSORY, "question": ACCESSORY, "answer": "No"}]
++    assert build_snapshot(form, answers) == {
++        "form_id": 42, "answers": [*visible, {"code": "text", "question": "text", "answer": "original text"}],
++    }
++
++
++def test_normalized_condition_shows_child(form, answers):
++    form["tabs"][0]["fields"][1]["visibleIf"] = {"fieldId": 100, "fieldCode": ACCESSORY, "value": " SÍ "}
++    answers[ACCESSORY] = "si"
++    del answers[WALL]
++    with pytest.raises(HomeRequestError, match=WALL):
++        evaluate_exclusions(ELECTRICITY, form, answers)
++
++
++@pytest.mark.parametrize("problem", ["missing", "disabled", "cycle", "hidden"])
++def test_unreachable_exclusion(form, answers, caplog, problem):
++    rule, parent = form["tabs"][0]["fields"]
++    if problem == "hidden":
++        rule["isHidden"] = True
++    else:
++        rule["visibleIf"] = {"fieldCode": "missing" if problem == "missing" else WALL, "value": "Sí"}
++        if problem == "disabled":
++            form["tabs"][1]["fields"].append(field("disabled_parent", enabled=False))
++            rule["visibleIf"]["fieldCode"] = "disabled_parent"
++        elif problem == "cycle":
++            parent["visibleIf"] = {"fieldCode": ACCESSORY, "value": "Sí"}
++    assert evaluate_exclusions(ELECTRICITY, form, answers) == HomeDecision(
++        HomeResult.AGENT, HomeReason.CONFIG_ERROR
++    )
++    assert any(record.levelname == "ERROR" for record in caplog.records)
+diff --git a/apiserver/ix/tests/non_auto/test_home_coverage.py b/apiserver/ix/tests/non_auto/test_home_coverage.py
+new file mode 100644
+index 00000000..7ee9527f
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_home_coverage.py
+@@ -0,0 +1,87 @@
++import inspect
++from unittest.mock import Mock
++
++import pytest
++from flask import g
++
++from ix.app import app
++from ix.whatsApp.endpoints import ticket_creation
++from ix.whatsApp.utils import utils
++
++
++@pytest.fixture
++def home_endpoint(monkeypatch):
++    def patch(module, name, value):
++        mock = Mock(return_value=value)
++        monkeypatch.setattr(module, name, mock)
++        return mock
++
++    patch(ticket_creation, "create_log_in_table", None)
++    is_home = patch(ticket_creation, "is_home_provider_service_id", True)
++    review_policy = patch(ticket_creation, "review_home_policy", None)
++    resolve = patch(ticket_creation, "resolve_internal_service_id", 900)
++    coverage_module = utils
++    active = patch(coverage_module, "is_home_policy_active", True)
++    patch(coverage_module, "get_typologys", {"data": [{"typologies": [{"description": "10"}]}]})
++    member = patch(coverage_module, "obtain_member_id", (1, [Mock(id=2)]))
++    patch(coverage_module, "get_assistance_plan_id", [3])
++    patch(coverage_module, "get_assistance_sale_id", 4)
++    amounts = patch(coverage_module, "get_assistanceplans_amount_by_service", {"in_use": 0})
++
++    def call(policy, *, is_active=True, in_use=0):
++        review_policy.return_value = policy
++        active.return_value = is_active
++        amounts.return_value = {"in_use": in_use}
++        f = inspect.unwrap(ticket_creation.validate_remaining_assists)
++        with app.app_context():
++            g.json = {
++                "ClaveId": "K2",
++                "PolizaId": "123",
++                "NumeroInciso": "1",
++                "ticket": {"service_id": 455},
++            }
++            g.current_user = Mock(id=1)
++            result = f()
++            is_home.assert_called_once_with(455)
++            review_policy.assert_called_once_with(g.json, 1)
++            assert g.json["ticket"]["service_id"] == 455
++            return result
++
++    return call, resolve, member, amounts
++
++
++@pytest.fixture
++def policy():
++    return {
++        "isSuccess": True,
++        "Code": 200,
++        "messages": [{"messageCode": 200}],
++        "responseData": {"productId": 10, "policyNumber": "123"},
++    }
++
++
++@pytest.mark.parametrize(
++    ("scenario", "expected"),
++    [
++        ("missing_policy", utils.CANNOT_VALIDATE_POLICY_RESPONSE),
++        ("expired", utils.EXPIRED_POLICY_RESPONSE),
++        ("missing_plan", utils.CANNOT_FIND_PLAN_RESPONSE),
++        ("open_case", utils.OPEN_CASE_RESPONSE),
++        ("available", {"code": 200, "data": {"remaining_assistances": 998}}),
++    ],
++)
++def test_home_coverage_responses(home_endpoint, policy, scenario, expected):
++    call, _, _, _ = home_endpoint
++    if scenario == "missing_policy":
++        policy = None
++    elif scenario == "missing_plan":
++        policy["responseData"]["productId"] = 99
++    assert call(policy, is_active=scenario != "expired", in_use=int(scenario == "open_case")) == expected
++
++
++def test_home_coverage_uses_internal_service_id(home_endpoint, policy):
++    call, resolve, member, amounts = home_endpoint
++    call(policy)
++    member.assert_called_once_with(policy["responseData"], service_id=900)
++    amounts.assert_called_once_with(900, None, 0, 3, 4, 1)
++    resolve.assert_called_once_with("HOME", 455, ticket_creation.config.IS_PROD_ENV)
+diff --git a/apiserver/ix/tests/non_auto/test_home_creation.py b/apiserver/ix/tests/non_auto/test_home_creation.py
+new file mode 100644
+index 00000000..e4507f4b
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_home_creation.py
+@@ -0,0 +1,148 @@
++import inspect
++from types import SimpleNamespace
++from unittest.mock import Mock
++
++import pytest
++from flask import g
++
++from ix.app import app
++from ix.apps.non_auto.home import service as home_service
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeRequestError, HomeResult
++from ix.api.apivalidator import ApiValidator
++from ix.whatsApp.schemas.schemas import schema_create_home_assistance_case
++from ix.svc.telasist import client
++from ix.whatsApp.endpoints import ticket_creation
++from ix.whatsApp.utils import utils
++
++
++@pytest.fixture
++def home_case(monkeypatch):
++    case = SimpleNamespace(id=123)
++    plan = SimpleNamespace(id=5, assistance_id=6, name="Hogar")
++    session = Mock()
++    session.query.return_value.filter.return_value.first.return_value = plan
++    monkeypatch.setattr(utils, "_get_home_plans_typologies", lambda: [
++        {"description": "P", "value_": 5},
++    ])
++    monkeypatch.setattr(utils, "set_address_from_wa_payload", lambda data, policy: policy)
++    monkeypatch.setattr(utils.assistance_case_svc, "create_initial_case_ticket",
++                        Mock(return_value=(case, None)))
++    monkeypatch.setattr(utils, "create_non_auto_assistance_case", Mock(return_value=1))
++    monkeypatch.setattr(client, "send_case_to_telasist", Mock(return_value={"success": True}))
++    return session
++
++
++@pytest.fixture
++def endpoint(monkeypatch):
++    monkeypatch.setattr(home_service, "get_definition", lambda service_id: None)
++    monkeypatch.setattr(ticket_creation, "create_log_in_table", Mock(return_value=1))
++    monkeypatch.setattr(ticket_creation, "resolve_internal_service_id", Mock(return_value=900))
++    monkeypatch.setattr(utils, "update_table_log", Mock())
++    monkeypatch.setattr(utils, "put_case_in_table_log", Mock())
++
++    def call(payload):
++        g.json = payload.copy()
++        g.current_user = SimpleNamespace(id=7, name="Operador")
++        return inspect.unwrap(ticket_creation.create_home_assistance_case_from_wa)()
++
++    return call
++
++
++@pytest.mark.parametrize(("service", "extra"), [
++    (444, {"comment": "¿Qué tipo de fuga es? Agua"}),
++    (484, {"meli_folio": "MELI-123", "assistance_plan_id": 5}),
++    (484, {"folio": "TEL-123"}),
++])
++def test_existing_endpoint_payload(monkeypatch, endpoint, service, extra):
++    create = Mock(return_value={"code": 200, "data": {"assistanceCase": 123}})
++    monkeypatch.setattr(ticket_creation, "create_home_assistance_case", create)
++    payload = {"ClaveId": "", "PolizaId": "CD123", "Servicio": service, **extra}
++
++    with app.app_context():
++        endpoint(payload)
++
++    create.assert_called_once_with({
++        **payload, "Servicio": 900, "provider_service_id": service,
++        "internal_service_id": 900, "created_by_user_id": 7,
++    })
++
++
++def test_meli_out_of_hours(monkeypatch, endpoint, home_case):
++    monkeypatch.setattr(utils, "_is_meli_service_out_of_hours", lambda: True)
++    monkeypatch.setattr(utils.config, "IS_PROD_ENV", False)
++    payload = {
++        "ClaveId": "", "PolizaId": "CD123", "Servicio": 484, "meli_folio": "MELI-123",
++        "assistance_plan_id": 5, "insured": {"address": {}}, "programado": "NO",
++    }
++    with app.app_context():
++        g.s = lambda: home_case
++        response = app.make_response(endpoint(payload))
++
++    assert response.status_code == 422
++    assert response.get_json() == {
++        "code": 422, "errors": None,
++        "data": {"assistanceCase": 123, "message": utils.MELI_OUT_OF_HOURS_MESSAGE},
++    }
++
++
++@pytest.mark.parametrize(("rejection", "message", "details"), [
++    (HomeDecision(HomeResult.AGENT, HomeReason.EXCLUDED),
++     "La solicitud requiere atención personalizada.", {"result": "AGENT", "reason": "EXCLUDED"}),
++    (HomeDecision(HomeResult.RETRY, HomeReason.SCHEDULE_NOT_ALLOWED),
++     "La fecha solicitada no está disponible.", {"result": "RETRY", "reason": "SCHEDULE_NOT_ALLOWED"}),
++    (None, "Falta el cuestionario", {}),
++])
++def test_electricity_rejection(monkeypatch, endpoint, rejection, message, details):
++    prepare = Mock(return_value=home_service.CreationCheck(rejection=rejection))
++    if rejection is None:
++        prepare.side_effect = HomeRequestError(message)
++    monkeypatch.setattr(home_service, "prepare_creation", prepare)
++    create = Mock(return_value={"code": 200, "data": {"assistanceCase": 123}})
++    monkeypatch.setattr(ticket_creation, "create_home_assistance_case", create)
++
++    with app.app_context():
++        result = endpoint({"ClaveId": "", "PolizaId": "CD123", "Servicio": 484})
++
++    assert result == {
++        "code": 400, "errors": message, "data": {"assistanceCase": None, **details},
++    }
++    ticket_creation.resolve_internal_service_id.assert_not_called()
++    create.assert_not_called()
++
++
++def test_electricity_creation(monkeypatch, endpoint, home_case):
++    snapshot = {"form_id": 1, "answers": [{"code": "falla", "question": "¿Qué falló?", "answer": "Luz"}]}
++
++    def prepare(data, now):
++        ticket_creation.create_log_in_table.assert_called_once()
++        ticket_creation.resolve_internal_service_id.assert_not_called()
++        assert data["Servicio"] == 484
++        assert now.tzinfo.zone == ticket_creation.config.K2_TIMEZONE.zone
++        return home_service.CreationCheck(updates={"questionnaire": snapshot})
++
++    monkeypatch.setattr(home_service, "prepare_creation", prepare)
++    monkeypatch.setattr(utils, "get_home_policy_detail", Mock(return_value={
++        "code": 200, "responseData": {"productId": "P", "insured": {"address": {}}},
++    }))
++    payload = {"ClaveId": "", "PolizaId": "CD123", "Servicio": 484,
++               "cuestionario": {"falla": "Luz"}, "descripcion": "  No hay luz  "}
++
++    with app.app_context():
++        g.s = lambda: home_case
++        result = endpoint(payload)
++
++    assert result == {"code": 200, "errors": None, "data": {"assistanceCase": 123}}
++    data, ticket = utils.assistance_case_svc.create_initial_case_ticket.call_args.args
++    assert ticket["descripcion"] == data["member_comment"] == "No hay luz"
++    assert utils.create_non_auto_assistance_case.call_args.kwargs["questionnaire"] == snapshot
++    assert client.send_case_to_telasist.call_args.args[1] == ticket
++
++
++def test_home_schema_only_accepts_client_questionnaire():
++    validator = ApiValidator(schema_create_home_assistance_case, purge_unknown=True)
++    payload = {"ClaveId": "", "PolizaId": "CD123", "Servicio": 484,
++               "country_phone_code": "52", "phone": "5551234567",
++               "cuestionario": {"falla": "Luz"}, "descripcion": None}
++    assert validator.validate({**payload, "questionnaire": {"form_id": 123}})
++    assert validator.document == payload
++    assert not validator.validate({**payload, "cuestionario": {"falla": 1}})
+diff --git a/apiserver/ix/tests/non_auto/test_home_endpoints.py b/apiserver/ix/tests/non_auto/test_home_endpoints.py
+new file mode 100644
+index 00000000..af582cf3
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_home_endpoints.py
+@@ -0,0 +1,76 @@
++import inspect
++from types import SimpleNamespace
++from unittest.mock import Mock
++
++import pytest
++from flask import g
++
++from ix.api import wrappers
++from ix.api.apivalidator import ApiValidator
++from ix.api.webserviceerror import WebServiceError
++from ix.app import app
++from ix.apps.non_auto.home import endpoints, schemas, service
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeResult
++from ix.config import config
++
++
++VIEWS = {
++    "evaluate_exclusions": endpoints.evaluate_home_exclusions,
++    "validate_policy": endpoints.validate_home_policy,
++}
++
++EXCLUSIONS = {"service_id": 484, "answers": {"lo_causo_algo_externo": "No"}}
++POLICY = {"service_id": 484, "policy_type": "S6", "policy_number": "CD123", "zip_code": "06600"}
++
++
++@pytest.mark.parametrize(("name", "operation", "payload", "args"), [
++    ("evaluate_exclusions", "evaluate", EXCLUSIONS, (484, EXCLUSIONS["answers"])),
++    ("validate_policy", "validate_policy", POLICY, (POLICY,)),
++])
++def test_home_endpoint(monkeypatch, name, operation, payload, args):
++    decision = HomeDecision(HomeResult.AGENT, HomeReason.POLICY_NOT_ELIGIBLE)
++    facade = Mock(return_value=decision)
++    monkeypatch.setattr(service, operation, facade)
++    route = f"{config.API_ROOT}/v2/wa/home/{name}"
++    assert any(rule.rule == route and "POST" in rule.methods for rule in app.url_map.iter_rules())
++    client = app.test_client()
++    assert client.post(route, json=payload).status_code == 401
++    facade.assert_not_called()
++
++    def authenticate(message):
++        g.current_user = SimpleNamespace(
++            sso_enabled=False, roles=[SimpleNamespace(name=config.OPERATOR)]
++        )
++
++    monkeypatch.setattr(wrappers, "_jwt_required", authenticate)
++    response = client.post(route, json=payload)
++    assert response.status_code == 200
++    assert response.get_json() == {"code": 200, "data": decision.to_dict()}
++    facade.assert_called_once_with(*args)
++
++
++@pytest.mark.parametrize(("name", "payload"), [
++    ("evaluate_exclusions", EXCLUSIONS), ("validate_policy", POLICY),
++])
++def test_unknown_service_returns_bad_request(monkeypatch, name, payload):
++    monkeypatch.setattr(service, "get_definition", Mock(return_value=None))
++    with app.app_context(), pytest.raises(WebServiceError) as error:
++        g.json = payload
++        inspect.unwrap(VIEWS[name])()
++    assert error.value.code == 400
++    assert error.value.errors
++
++
++def test_answers_survive_schema_purge():
++    validator = ApiValidator(schemas.evaluate_exclusions_schema, purge_unknown=True)
++    assert validator.validate({**EXCLUSIONS, "unused": 1})
++    assert validator.document == EXCLUSIONS
++    assert not validator.validate({"service_id": 484, "answers": {"code": 1}})
++
++
++@pytest.mark.parametrize("item", [1, "1", None])
++def test_policy_schema_accepts_optional_nullable_fields(item):
++    validator = ApiValidator(schemas.validate_policy_schema, purge_unknown=True)
++    payload = {**POLICY, "item_number": item, "birth_date": None, "insured_number": None}
++    assert validator.validate(payload)
++    assert validator.document == payload
+diff --git a/apiserver/ix/tests/non_auto/test_home_service.py b/apiserver/ix/tests/non_auto/test_home_service.py
+new file mode 100644
+index 00000000..c6c77093
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_home_service.py
+@@ -0,0 +1,125 @@
++from copy import deepcopy
++from datetime import datetime, timezone
++from types import SimpleNamespace
++from unittest.mock import Mock
++
++import pytest
++from flask import g
++
++from ix.app import app
++from ix.apps.non_auto.home import service
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeRequestError, HomeResult
++from ix.svc.telasist.enums import ServiceType
++from ix.whatsApp.utils import utils
++
++
++@pytest.fixture
++def resolve(monkeypatch, patch_service_type):
++    patch_service_type(ServiceType.ELECTRICITY)
++    resolver = Mock(return_value=900)
++    monkeypatch.setattr(service, "resolve_internal_service_id", resolver)
++    return resolver
++
++
++@pytest.mark.parametrize(("response", "result", "reason"), [
++    ({"code": 200}, HomeResult.CONTINUE, None),
++    (utils.OPEN_CASE_RESPONSE, HomeResult.AGENT, HomeReason.OPEN_CASE),
++    (utils.CANNOT_VALIDATE_POLICY_RESPONSE, HomeResult.RETRY, HomeReason.UPSTREAM_UNAVAILABLE),
++    (utils.EXPIRED_POLICY_RESPONSE, HomeResult.AGENT, HomeReason.POLICY_NOT_ELIGIBLE),
++    (utils.CANNOT_FIND_PLAN_RESPONSE, HomeResult.AGENT, HomeReason.POLICY_NOT_ELIGIBLE),
++    (utils.OUT_OF_ASSISTANCES_RESPONSE, HomeResult.AGENT, HomeReason.POLICY_NOT_ELIGIBLE),
++])
++def test_policy_coverage(monkeypatch, resolve, response, result, reason):
++    customer = Mock(return_value=HomeDecision(HomeResult.CONTINUE))
++    policy = Mock(return_value=None if reason == HomeReason.UPSTREAM_UNAVAILABLE else {})
++    coverage = Mock(return_value=response)
++    monkeypatch.setattr(service, "validate_customer_policy", customer)
++    monkeypatch.setattr(service, "review_home_policy", policy)
++    monkeypatch.setattr(service, "review_home_coverage", coverage)
++    data = {"service_id": 484, "policy_number": " cd123 "}
++    def review_detail(payload, user_id):
++        assert g.json == {}
++        return None if reason == HomeReason.UPSTREAM_UNAVAILABLE else {}
++
++    policy.side_effect = review_detail
++    with app.app_context():
++        g.current_user = SimpleNamespace(id=7)
++        g.json = data
++        assert service.validate_policy(data) == HomeDecision(result, reason)
++        assert g.json is data
++    customer.assert_called_once_with(data)
++    policy.assert_called_once_with({"ClaveId": "", "PolizaId": "CD123"}, 7)
++    coverage.assert_called_once_with(policy.return_value, 900)
++    resolve.assert_called_once_with("HOME", 484, service.config.IS_PROD_ENV)
++
++
++def test_invalid_customer_stops_policy_review(monkeypatch, resolve):
++    rejection = HomeDecision(HomeResult.RETRY, HomeReason.INVALID_DATA)
++    monkeypatch.setattr(service, "validate_customer_policy", Mock(return_value=rejection))
++    policy = Mock()
++    coverage = Mock()
++    monkeypatch.setattr(service, "review_home_policy", policy)
++    monkeypatch.setattr(service, "review_home_coverage", coverage)
++    assert service.validate_policy({"service_id": 484}) == rejection
++    policy.assert_not_called()
++    coverage.assert_not_called()
++
++
++NOW = datetime(2026, 12, 21, 12, tzinfo=timezone.utc)
++
++
++@pytest.mark.parametrize("data", [
++    {"Servicio": -1}, {"Servicio": 484, "meli_folio": "M"}, {"folio": "T"},
++])
++def test_creation_bypasses_questionnaire(resolve, data):
++    assert service.prepare_creation(data, NOW) == service.CreationCheck()
++    resolve.assert_not_called()
++
++
++def test_plumbing_bypasses_questionnaire(resolve, patch_service_type):
++    patch_service_type(ServiceType.PLUMBING)
++    assert service.prepare_creation({"Servicio": 484}, NOW) == service.CreationCheck()
++    resolve.assert_not_called()
++
++
++@pytest.mark.parametrize("answers", [None, {}])
++def test_creation_requires_answers(resolve, answers):
++    with pytest.raises(HomeRequestError):
++        service.prepare_creation({"Servicio": 484, "cuestionario": answers}, NOW)
++    resolve.assert_not_called()
++
++
++@pytest.mark.parametrize(("accessory", "scheduled", "date", "reason", "normalized"), [
++    ("Si", "SI", None, HomeReason.EXCLUDED, None),
++    ("No", "SI", None, HomeReason.SCHEDULE_NOT_ALLOWED, None),
++    ("No", "NO", "ignored", None, None),
++    ("No", "SI", "2026-12-21T16:00:00Z", None, "2026-12-21T10:00:00"),
++])
++def test_creation_checks_and_snapshot(monkeypatch, resolve, accessory, scheduled, date, reason, normalized):
++    answers = {
++        "es_accesorio_o_aparato": accessory,
++        "hay_que_romper_pared_o_piso": "No",
++        "lo_causo_algo_externo": "No",
++    }
++    fields = [
++        {"code": code, "label": code, "type": "Selection",
++         "options": [{"value": "Sí"}, {"value": "No"}]}
++        for code in answers
++    ]
++    questionnaire = Mock(return_value={"id": 1, "tabs": [{"fields": fields}]})
++    monkeypatch.setattr(service, "get_home_questionnaire", questionnaire)
++    data = {"Servicio": 484, "cuestionario": answers, "programado": scheduled, "fecha_programada": date}
++    original = deepcopy(data)
++    check = service.prepare_creation(data, NOW)
++    questionnaire.assert_called_once_with(900)
++    assert data == original
++    if reason:
++        result = HomeResult.AGENT if reason == HomeReason.EXCLUDED else HomeResult.RETRY
++        assert check == service.CreationCheck(rejection=HomeDecision(result, reason))
++    else:
++        expected = {"questionnaire": {"form_id": 1, "answers": [
++            {"code": code, "question": code, "answer": answer} for code, answer in answers.items()
++        ]}}
++        if normalized:
++            expected["fecha_programada"] = normalized
++        assert check == service.CreationCheck(updates=expected)
+diff --git a/apiserver/ix/tests/non_auto/test_policy_validation.py b/apiserver/ix/tests/non_auto/test_policy_validation.py
+new file mode 100644
+index 00000000..cda19223
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_policy_validation.py
+@@ -0,0 +1,141 @@
++import json
++from unittest.mock import Mock
++
++import pytest
++import requests
++
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeRequestError, HomeResult
++from ix.apps.non_auto.home.policy_validation import POLICY_STRATEGIES, validate_customer_policy
++from ix.tools.services import chubb_home_policy
++
++
++S6 = {"policy_type": " s6 ", "policy_number": " ab1234 ", "zip_code": " 06600 ",
++      "birth_date": " 1995-06-12 "}
++CHUBBNET = {"policy_type": " chubbnet ", "policy_number": " ab1234 ", "zip_code": " 66220 ",
++            "insured_number": " 98765432 ", "item_number": " 1 "}
++CONTINUE = HomeDecision(HomeResult.CONTINUE)
++INVALID = HomeDecision(HomeResult.RETRY, HomeReason.INVALID_DATA)
++UNAVAILABLE = HomeDecision(HomeResult.RETRY, HomeReason.UPSTREAM_UNAVAILABLE)
++
++
++@pytest.fixture
++def post(monkeypatch):
++    monkeypatch.setattr(chubb_home_policy.redis_client, "get", lambda key: "test-token")
++    monkeypatch.setattr(chubb_home_policy.config, "URL_CHUBB_POLICY_PROD", "https://chubb.invalid/")
++    post = Mock()
++    monkeypatch.setattr(chubb_home_policy.requests, "post", post)
++    return post
++
++
++def respond(post, status, body):
++    response = requests.Response()
++    response.status_code = status
++    response._content = body.encode()
++    post.return_value = response
++
++
++@pytest.mark.parametrize("data, expected", [
++    (S6, {"Policy": "AB1234", "DayBorn": 12, "YearBorn": 1995, "ZipCode": "06600"}),
++    (CHUBBNET, {"Policy": "AB1234", "InsuredId": "98765432", "Risk": 1, "ZipCode": "66220"}),
++    (CHUBBNET | {"item_number": 1},
++     {"Policy": "AB1234", "InsuredId": "98765432", "Risk": 1, "ZipCode": "66220"}),
++])
++def test_policy_request(post, data, expected):
++    respond(post, 200, '{"isSuccess": true}')
++    assert validate_customer_policy(data) == CONTINUE
++    post.assert_called_once()
++    assert post.call_args.args == ("https://chubb.invalid/Policy/Validate",)
++    assert json.loads(post.call_args.kwargs["data"]) == expected
++
++
++def test_strategy_inputs():
++    assert POLICY_STRATEGIES["S6"](S6) == {
++        "Source": "s6", "Policy": "AB1234", "DayBorn": 12, "YearBorn": 1995, "ZipCode": "06600",
++    }
++    assert POLICY_STRATEGIES["CHUBBNET"](CHUBBNET) == {
++        "Policy": "AB1234", "insured": {"insuredNumber": "98765432", "address": {"zipCode": "66220"}},
++    }
++
++
++@pytest.mark.parametrize("status, expected", [
++    (400, INVALID), (404, INVALID), (422, INVALID),
++    (401, UNAVAILABLE), (403, UNAVAILABLE), (408, UNAVAILABLE), (409, UNAVAILABLE),
++    (429, UNAVAILABLE), (500, UNAVAILABLE), (503, UNAVAILABLE),
++])
++def test_http_error(post, caplog, status, expected):
++    respond(post, status, "private response")
++    assert validate_customer_policy(S6) == expected
++    assert any("1234" in record.message and str(status) in record.message for record in caplog.records)
++    assert "AB1234" not in caplog.text
++    assert all(record.exc_info is None for record in caplog.records)
++
++
++@pytest.mark.parametrize("body, expected", [
++    ('{"isSuccess": false}', INVALID), ('{"isSuccess": 1}', INVALID),
++    ('{"isSuccess": "true"}', INVALID), ('{}', INVALID),
++    ('[]', UNAVAILABLE), ('null', UNAVAILABLE), ('private response', UNAVAILABLE),
++])
++def test_response_body(post, body, expected):
++    respond(post, 200, body)
++    assert validate_customer_policy(S6) == expected
++
++
++@pytest.mark.parametrize("error", [
++    requests.HTTPError("private response"), requests.Timeout("private response"),
++    requests.ConnectionError("private response"),
++])
++def test_request_error(post, caplog, error):
++    post.side_effect = error
++    assert validate_customer_policy(S6) == UNAVAILABLE
++    assert "private response" not in caplog.text
++    assert any("1234" in record.message and type(error).__name__ in record.message for record in caplog.records)
++    assert all(record.exc_info is None for record in caplog.records)
++
++
++def test_token_http_error(post, monkeypatch, caplog):
++    monkeypatch.setattr(chubb_home_policy.redis_client, "get", lambda key: None)
++    monkeypatch.setattr(chubb_home_policy.config, "URL_CHUBB_POLICY_TOKEN_URL_P", "https://chubb.invalid/token")
++    respond(post, 400, "private response")
++    assert validate_customer_policy(S6) == UNAVAILABLE
++    assert post.call_args.args == ("https://chubb.invalid/token",)
++    assert "private response" not in caplog.text
++    assert any(record.message == "Chubb policy ****1234 HTTPError" for record in caplog.records)
++
++
++@pytest.mark.parametrize("error", [KeyError, TypeError])
++def test_programming_error_propagates(post, error):
++    post.side_effect = error
++    with pytest.raises(error):
++        validate_customer_policy(S6)
++
++
++@pytest.mark.parametrize("data, field, value", [
++    (S6, "policy_type", "private value"), (S6, "policy_type", 12345),
++    (S6, "policy_number", 12345), (S6, "zip_code", 12345), (S6, "birth_date", 12345),
++    (S6, "birth_date", "private value"), (S6, "birth_date", "1995-6-2"),
++    (S6, "zip_code", "  "), (CHUBBNET, "insured_number", 12345),
++    (CHUBBNET, "item_number", True), (CHUBBNET, "item_number", 1.0),
++    (CHUBBNET, "item_number", "private value"),
++])
++def test_invalid_input(post, data, field, value):
++    with pytest.raises(HomeRequestError) as error:
++        validate_customer_policy(data | {field: value})
++    assert str(value) not in str(error.value)
++    post.assert_not_called()
++
++
++@pytest.mark.parametrize("data, fields", [
++    (S6, ("policy_type", "policy_number", "zip_code", "birth_date")),
++    (CHUBBNET, ("insured_number", "item_number")),
++])
++def test_missing_inputs(post, data, fields):
++    for field in fields:
++        with pytest.raises(HomeRequestError):
++            validate_customer_policy({key: value for key, value in data.items() if key != field})
++    post.assert_not_called()
++
++
++@pytest.mark.parametrize("item_number", [0, 2, " 2 "])
++def test_unsupported_item(post, item_number):
++    assert validate_customer_policy(CHUBBNET | {"item_number": item_number}) == INVALID
++    post.assert_not_called()
+diff --git a/apiserver/ix/tests/non_auto/test_questionnaire_response.py b/apiserver/ix/tests/non_auto/test_questionnaire_response.py
+new file mode 100644
+index 00000000..bea1be4a
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_questionnaire_response.py
+@@ -0,0 +1,85 @@
++from types import SimpleNamespace
++
++import pytest
++from flask import Flask, g
++from sqlalchemy import create_engine, inspect, select
++from sqlalchemy.exc import IntegrityError
++from sqlalchemy.orm import Session
++
++from ix.models.non_auto_assistance_case import NonAutoAssistanceCase
++from ix.whatsApp.utils.non_auto_utils import create_non_auto_assistance_case
++
++
++@pytest.fixture
++def session():
++    engine = create_engine("sqlite://")
++    NonAutoAssistanceCase.__table__.create(engine)
++    with Flask(__name__).app_context(), Session(engine) as session:
++        g.s = lambda: session
++        yield session
++    engine.dispose()
++
++
++@pytest.fixture
++def response_model(session):
++    from ix.models.assistance_questionnaire_response import AssistanceQuestionnaireResponse
++
++    AssistanceQuestionnaireResponse.__table__.create(session.connection())
++    g.current_user = SimpleNamespace(id=42)
++    return AssistanceQuestionnaireResponse
++
++
++@pytest.fixture
++def questionnaire():
++    return {
++        "form_id": 7,
++        "answers": [{"code": "damage", "question": "¿Qué pasó?", "answer": "Fuga"}],
++    }
++
++
++def test_saves_home_case_and_whatsapp_response(session, response_model, questionnaire):
++    case = SimpleNamespace(id=12)
++    home_id = create_non_auto_assistance_case(case, {"service_id": 455}, questionnaire=questionnaire)
++
++    home = session.scalars(select(NonAutoAssistanceCase)).one()
++    assert (home.id, home.assistance_case_id, home.service_type) == (home_id, case.id, 455)
++    response = session.scalars(select(response_model)).one()
++    assert response.id is not None
++    assert response.assistance_case_id == case.id
++    assert response.form_id == questionnaire["form_id"]
++    assert response.service_id == 455
++    assert response.source == "WHATSAPP"
++    assert response.answers == questionnaire["answers"]
++    assert response.created_by == 42
++    assert response.created_at is not None
++
++
++def test_saves_home_case_without_questionnaire(session):
++    assert "current_user" not in g
++    home_id = create_non_auto_assistance_case(SimpleNamespace(id=12), {"service_id": 455})
++
++    assert session.scalars(select(NonAutoAssistanceCase)).one().id == home_id
++    assert not inspect(session.connection()).has_table("assistance_questionnaire_response")
++
++
++def test_duplicate_response_rolls_back_home_case(session, response_model, questionnaire):
++    case = SimpleNamespace(id=12)
++    session.add(response_model(
++        assistance_case_id=case.id,
++        form_id=questionnaire["form_id"],
++        service_id=455,
++        source="ADMIN",
++        answers=questionnaire["answers"],
++        created_by=42,
++    ))
++    session.commit()
++
++    with pytest.raises(IntegrityError, match="UNIQUE constraint failed"):
++        create_non_auto_assistance_case(case, {"service_id": 455}, questionnaire=questionnaire)
++
++    assert session.scalars(select(NonAutoAssistanceCase)).all() == []
++    assert session.scalars(select(response_model)).one().source == "ADMIN"
++
++
++def test_home_case_has_no_questionnaire_column():
++    assert "questionnaire" not in NonAutoAssistanceCase.__table__.columns
+diff --git a/apiserver/ix/tests/non_auto/test_scheduling.py b/apiserver/ix/tests/non_auto/test_scheduling.py
+new file mode 100644
+index 00000000..be77fb22
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_scheduling.py
+@@ -0,0 +1,31 @@
++from datetime import datetime
++
++import pytest
++
++from ix.apps.non_auto.home.enums import HomeDecision, HomeReason, HomeResult
++from ix.apps.non_auto.home.scheduling import check_schedule
++
++
++@pytest.mark.parametrize(
++    "programado, fecha, expected",
++    [
++        ("NO", None, (HomeDecision(HomeResult.CONTINUE), None)),
++        (None, None, (HomeDecision(HomeResult.CONTINUE), None)),
++        (" sI ", "2026-12-26T18:00:00", (HomeDecision(HomeResult.CONTINUE), "2026-12-26T18:00:00")),
++        ("SI", "2026-12-22T16:00:00Z", (HomeDecision(HomeResult.CONTINUE), "2026-12-22T10:00:00")),
++        ("SI", "2026-12-22T12:00:00-03:00", (HomeDecision(HomeResult.CONTINUE), "2026-12-22T09:00:00")),
++    ],
++)
++def test_allowed_schedule(programado, fecha, expected):
++    assert check_schedule(programado, fecha, datetime.fromisoformat("2026-12-21T16:00:00Z")) == expected
++
++
++@pytest.mark.parametrize("fecha", [
++    None, "", "ilegible", "2026-12-26T18:01:00", "2026-12-26T18:00:01",
++    "2026-12-22T08:59:00", "2026-12-27T12:00:00", "2026-12-21T09:30:00",
++    "2026-12-21T10:00:00",
++])
++def test_disallowed_schedule(fecha):
++    assert check_schedule(" SI ", fecha, datetime.fromisoformat("2026-12-21T16:00:00Z")) == (
++        HomeDecision(HomeResult.RETRY, HomeReason.SCHEDULE_NOT_ALLOWED), None
++    )
+diff --git a/apiserver/ix/tests/non_auto/test_service_type.py b/apiserver/ix/tests/non_auto/test_service_type.py
+new file mode 100644
+index 00000000..14b10b26
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_service_type.py
+@@ -0,0 +1,62 @@
++import pytest
++from flask import Flask, g
++from sqlalchemy import create_engine, text
++from sqlalchemy.orm import Session
++
++from ix.svc.telasist.enums import ServiceType
++
++
++K2 = ("K2", "PLOMERIA", 444, 444, 485)
++TELASIST = ("Telasist", "Plomeria", 474, 474, 0)
++
++
++@pytest.fixture
++def session():
++    engine = create_engine("sqlite:///:memory:")
++    try:
++        with Session(engine) as session, Flask(__name__).app_context():
++            session.execute(text("""
++                CREATE TABLE service_id_map (
++                    id INTEGER PRIMARY KEY,
++                    provider_name TEXT NOT NULL,
++                    domain TEXT NOT NULL,
++                    code TEXT COLLATE NOCASE NOT NULL,
++                    provider_service_id INTEGER NOT NULL,
++                    qa_service_id INTEGER NOT NULL,
++                    prod_service_id INTEGER NOT NULL,
++                    is_active BOOLEAN NOT NULL,
++                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
++                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
++                )
++            """))
++            g.s = lambda: session
++            yield session
++    finally:
++        engine.dispose()
++
++
++def insert_rows(session, rows):
++    for provider, code, provider_id, qa_id, prod_id in rows:
++        session.execute(
++            text("""
++                INSERT INTO service_id_map (
++                    provider_name, domain, code, provider_service_id,
++                    qa_service_id, prod_service_id, is_active
++                ) VALUES (:provider, 'HOME', :code, :provider_id, :qa_id, :prod_id, 1)
++            """),
++            dict(provider=provider, code=code, provider_id=provider_id,
++                 qa_id=qa_id, prod_id=prod_id),
++        )
++
++
++@pytest.mark.parametrize("rows", [(K2, TELASIST), (TELASIST, K2)], ids=["k2-first", "telasist-first"])
++@pytest.mark.parametrize("is_prod_env, expected", [(False, 444), (True, 485)])
++def test_get_service_id_matches_exact_code(session, rows, is_prod_env, expected):
++    insert_rows(session, rows)
++    assert ServiceType.PLUMBING.get_service_id(is_prod_env) == expected
++
++
++def test_get_service_id_requires_exact_code(session):
++    insert_rows(session, [TELASIST])
++    with pytest.raises(ValueError, match="No service ID found for PLOMERIA"):
++        ServiceType.PLUMBING.get_service_id(False)
+diff --git a/apiserver/ix/tests/non_auto/test_status_update.py b/apiserver/ix/tests/non_auto/test_status_update.py
+new file mode 100644
+index 00000000..b46a45b4
+--- /dev/null
++++ b/apiserver/ix/tests/non_auto/test_status_update.py
+@@ -0,0 +1,97 @@
++from datetime import datetime
++from types import SimpleNamespace
++from unittest.mock import Mock
++
++import pytest
++from flask import g
++
++from ix.app import app
++from ix.apps.non_auto.home import definitions
++from ix.svc.telasist.enums import ServiceType
++from ix.whatsApp.utils import non_auto_utils
++
++STATUS = next(iter(non_auto_utils.TELASIST_STATUS_UI_MAP.values()))
++
++
++@pytest.fixture
++def delivery(monkeypatch):
++    case = SimpleNamespace(country_id=8, phone="5551234567", member_id=6, name="Ana")
++    session = Mock()
++    session.query.return_value.filter.return_value.first.return_value = case
++    monkeypatch.setattr(non_auto_utils, "get_number_with_code", Mock(return_value="525551234567"))
++    monkeypatch.setattr(non_auto_utils, "get_nps_clean_name", lambda name: name)
++    config = Mock(side_effect=lambda code: SimpleNamespace(code=code, blip_template=f"blip_{code}"))
++    blip = Mock()
++    guschat = Mock()
++    monkeypatch.setattr(non_auto_utils, "get_outbound_template_config", config)
++    monkeypatch.setattr(non_auto_utils, "WhatsApp", blip)
++    monkeypatch.setattr(non_auto_utils, "get_guschat_instance", guschat)
++
++    with app.app_context():
++        g.s = lambda: session
++        yield config, blip, guschat
++
++
++@pytest.mark.parametrize(("service", "programmed", "code"), [
++    (ServiceType.PLUMBING, False, "plumber_immediate"),
++    (ServiceType.PLUMBING, True, "plumber_assignment"),
++    (ServiceType.ELECTRICITY, False, "electrician_immediate"),
++    (ServiceType.ELECTRICITY, True, "electrician_assignment"),
++])
++@pytest.mark.parametrize("use_blip", [True, False])
++def test_assignment_template(monkeypatch, delivery, service, programmed, code, use_blip):
++    config, blip, guschat = delivery
++    lookup = Mock(return_value=[service.service_key])
++    monkeypatch.setattr(definitions, "_get_internal_service_codes", lookup)
++    monkeypatch.setattr(non_auto_utils, "use_blip_whatsapp", lambda: use_blip)
++    case = SimpleNamespace(
++        service_type=900, programmed=programmed,
++        fecha_programada=datetime(2026, 12, 22, 10) if programmed else None,
++    )
++    blip.return_value.send_template.return_value = "ok"
++    guschat.return_value.send_template.return_value = "ok"
++
++    result = non_auto_utils.send_non_auto_status_update(123, STATUS, case)
++
++    config.assert_called_once_with(code)
++    lookup.assert_called_once_with(900)
++    if use_blip:
++        params = {"nombreCliente": "Ana", "horaAgenda": "2026-12-22 10:00:00"} if programmed else {
++            "nombreCliente": "Ana", "horaAgenda": None, "3": "Ana",
++        }
++        blip.return_value.send_template.assert_called_once_with(f"blip_{code}", "525551234567", params)
++        guschat.assert_not_called()
++        assert result == f"Send WhatsApp Template (BLIP): ok with params: {params}"
++    else:
++        guschat.return_value.send_template.assert_called_once_with(code, "Ana", "525551234567", [])
++        blip.assert_not_called()
++        assert result == "Send GusChat Template: ok with params: []"
++
++
++@pytest.mark.parametrize("missing_definition", [True, False])
++def test_missing_assignment_template(monkeypatch, delivery, caplog, missing_definition):
++    config, blip, guschat = delivery
++    codes = [] if missing_definition else [ServiceType.ELECTRICITY.service_key]
++    monkeypatch.setattr(definitions, "_get_internal_service_codes", lambda service_id: codes)
++    config.side_effect = None
++    config.return_value = None
++    case = SimpleNamespace(service_type=900, programmed=False, fecha_programada=None)
++
++    assert non_auto_utils.send_non_auto_status_update(123, STATUS, case) is None
++    if missing_definition:
++        config.assert_not_called()
++    else:
++        config.assert_called_once_with("electrician_immediate")
++    assert any("123" in record.message and record.levelname == "WARNING" for record in caplog.records)
++    assert "5551234567" not in caplog.text
++    assert "Ana" not in caplog.text
++    blip.assert_not_called()
++    guschat.assert_not_called()
++
++
++def test_unmapped_status(delivery):
++    config, blip, guschat = delivery
++    assert non_auto_utils.send_non_auto_status_update(123, "desconocido", None) is None
++    config.assert_not_called()
++    blip.assert_not_called()
++    guschat.assert_not_called()
+diff --git a/apiserver/ix/tests/test_telasist_units.py b/apiserver/ix/tests/test_telasist_units.py
+index 57b2a706..606f8f29 100644
+--- a/apiserver/ix/tests/test_telasist_units.py
++++ b/apiserver/ix/tests/test_telasist_units.py
+@@ -8,24 +8,42 @@ from ix.svc.telasist.builders import CanonicalBuilder
+ class TestTelasistUnits:
+     """Tests unitarios puros para componentes Telasist"""
+ 
+-    def test_service_mapper_vidrieria(self):
++    def test_service_mapper_vidrieria(self, monkeypatch):
+         """Test unitario: Service ID 447 - Vidriería"""
++        from ix.svc.telasist.enums import ServiceType
++
++        service_ids = {ServiceType.GLASS: 447}
++        monkeypatch.setattr(
++            ServiceType, "get_service_id", lambda service, is_prod_env: service_ids.get(service, -1)
++        )
+         description = ServiceMapper.get_description(447)
+         failure_type = ServiceMapper.get_failure_type(447)
+         
+         assert description == "Vidrieria"
+         assert failure_type == "Vidrio roto"
+ 
+-    def test_service_mapper_handyman(self):
++    def test_service_mapper_handyman(self, monkeypatch):
+         """Test unitario: Service ID 449 - Handyman"""
++        from ix.svc.telasist.enums import ServiceType
++
++        service_ids = {ServiceType.HANDYMAN: 449}
++        monkeypatch.setattr(
++            ServiceType, "get_service_id", lambda service, is_prod_env: service_ids.get(service, -1)
++        )
+         description = ServiceMapper.get_description(449)
+         failure_type = ServiceMapper.get_failure_type(449)
+         
+         assert description == "Handyman"
+         assert failure_type == "Servicio hogar"
+ 
+-    def test_service_mapper_unknown_fallback(self):
++    def test_service_mapper_unknown_fallback(self, monkeypatch):
+         """Test unitario: Service ID desconocido debe usar fallback"""
++        from ix.svc.telasist.enums import ServiceType
++
++        service_ids = {ServiceType.HANDYMAN: 449}
++        monkeypatch.setattr(
++            ServiceType, "get_service_id", lambda service, is_prod_env: service_ids.get(service, -1)
++        )
+         description = ServiceMapper.get_description(999)
+         failure_type = ServiceMapper.get_failure_type(999)
+         
+@@ -89,8 +107,14 @@ class TestTelasistUnits:
+         assert phone_only == "5551234567"
+         assert email_only == ""
+ 
+-    def test_canonical_builder_get_service_id(self):
++    def test_canonical_builder_get_service_id(self, monkeypatch):
+         """Test unitario: Obtención de service_id desde ticket"""
++        from ix.svc.telasist.enums import ServiceType
++
++        service_ids = {ServiceType.GLASS: 447, ServiceType.HANDYMAN: 449}
++        monkeypatch.setattr(
++            ServiceType, "get_service_id", lambda service, is_prod_env: service_ids.get(service, -1)
++        )
+ 
+         mock_case = Mock()
+         mock_case.id = 123
+diff --git a/apiserver/ix/tools/definitions/whats_app.py b/apiserver/ix/tools/definitions/whats_app.py
+index 053632b2..90bc5747 100644
+--- a/apiserver/ix/tools/definitions/whats_app.py
++++ b/apiserver/ix/tools/definitions/whats_app.py
+@@ -10,6 +10,8 @@ OTHER_ASSISTANCE_SURVEY = "other_assistance_survey"
+ NPS_TEMPLATE_CODE = "nps_survey"
+ PLUMBER_SUPPLIER_ASSIGNMENT_IMMEDIATE = "plumber_immediate"
+ PLUMBER_SUPPLIER_ASSIGNMENT_SCHEDULED = "plumber_assignment"
++ELECTRICIAN_SUPPLIER_ASSIGNMENT_IMMEDIATE = "electrician_immediate"
++ELECTRICIAN_SUPPLIER_ASSIGNMENT_SCHEDULED = "electrician_assignment"
+ 
+ CHANNEL_OWNER_ID = "108331192122507"
+ 
+diff --git a/apiserver/ix/tools/services/chubb_home_policy.py b/apiserver/ix/tools/services/chubb_home_policy.py
+index 175626ed..6d66d57b 100644
+--- a/apiserver/ix/tools/services/chubb_home_policy.py
++++ b/apiserver/ix/tools/services/chubb_home_policy.py
+@@ -213,7 +213,7 @@ class ChubbHomePolicy:
+                 f"Error consulting policy: {response.status_code} - {response.text}"
+             )
+             logging.error(error_msg)
+-            raise requests.exceptions.HTTPError(error_msg)
++            raise requests.exceptions.HTTPError(error_msg, response=response)
+ 
+         result = response.json()
+         return result
+diff --git a/apiserver/ix/whatsApp/endpoints/ticket_creation.py b/apiserver/ix/whatsApp/endpoints/ticket_creation.py
+index 94d13460..92137ec3 100644
+--- a/apiserver/ix/whatsApp/endpoints/ticket_creation.py
++++ b/apiserver/ix/whatsApp/endpoints/ticket_creation.py
+@@ -1,19 +1,21 @@
+ import logging
++from datetime import datetime
+ from threading import Thread
+ import requests
+ import json
+ 
+ from flask import g, request
+ 
+-from ix.api.endpoints.typologies_crm import get_typologys
+ from ix import models as m
+ from ix.config import config
++from ix.apps.non_auto.home import service as home_service
++from ix.apps.non_auto.home.enums import HomeReason, HomeRequestError
+ from ix.api import wrappers, webserviceerror
+-from ix.tools.utils.functions import build_survey_link, validate_end_date, is_home_policy_active
++from ix.tools.utils.functions import build_survey_link, validate_end_date
+ from ix.whatsApp.schemas.schemas import get_home_policy_schema, schema_whats_app_assistancecase, schema_direction_by_coordinates, schema_policy, schema_send_wa_nps, schema_validar_poliza, schema_create_home_assistance_case, get_sponsors_and_products_for_policies_schema, create_sponsors_and_assistances_schema, create_assistance_plans_schema, schema_create_home_assistance_cases_from_list
+ from ix.whatsApp.utils.utils import (
+-    CANNOT_FIND_PLAN_RESPONSE, CANNOT_VALIDATE_POLICY_RESPONSE, EXPIRED_POLICY_RESPONSE, OPEN_CASE_RESPONSE, OUT_OF_ASSISTANCES_RESPONSE, change_keys_for_chubb_and_k2, check_home_policy, check_if_user_color_is_in_db, create_log_in_db, create_log_in_table, get_assistance_plan_id, get_assistance_sale_id,
+-    get_category_plan_assistanc_service, get_location_by_coordinates, log_and_respond, obtain_member_id, override_user_if_srl, review_home_policy, review_policy, review_remaing_assitances,
++    change_keys_for_chubb_and_k2, check_home_policy, check_if_user_color_is_in_db, create_log_in_db, create_log_in_table,
++    get_category_plan_assistanc_service, get_location_by_coordinates, log_and_respond, override_user_if_srl, review_home_coverage, review_home_policy, review_policy, review_remaing_assitances,
+     update_db_log, get_car_model_id, update_table_log, validate_assistanceplans_info, validate_ticket_with_service_id_range, create_home_assistance_case, get_home_policy_detail,
+     get_sponsors_and_products_for_policies, create_sponsors_and_assistances_from_chubb_data, create_assistance_plans_from_assistance_names,
+     set_scheduled_ticket
+@@ -22,7 +24,6 @@ from ix.whatsApp.utils.non_auto_utils import create_tickets_for_traditional_chan
+ from ix.whatsApp.utils.wa_nps import send_nps_by_wa
+ 
+ from ix.svc import assistancecase as assistance_case_svc
+-from ix.svc.assistance import get_assistanceplans_amount_by_service
+ from ix.svc.assistanceticket import create_new_assistance_ticket, get_number_with_code, get_plate_and_color_from_comment
+ from ix.tools.definitions.user import USER_SRL_VOICEBOT_NAME
+ from ix.whatsApp.utils.functions import  normalize_phone_last_10, resolve_state_district_from_postal_code, review_special_client_digital
+@@ -273,65 +274,8 @@ def validate_remaining_assists():
+ 
+     if is_home_provider_service_id(service_id):
+         poliza = review_home_policy(data, g.current_user.id)
+-        if poliza is None or poliza.get("isSuccess") != True:
+-            response = CANNOT_VALIDATE_POLICY_RESPONSE
+-            return response
+-        try:
+-            if poliza["Code"] != 200:
+-                response = OUT_OF_ASSISTANCES_RESPONSE
+-                return response
+-        except KeyError:
+-            pass
+-
+-        if poliza["messages"][0]["messageCode"] != 200:
+-            response = CANNOT_VALIDATE_POLICY_RESPONSE
+-            return response
+-
+-       
+-        # Validamos el status vigente y, salvo sponsors exentos (ver is_home_policy_active), la fecha de vigencia:
+-        if not is_home_policy_active(poliza["responseData"]):
+-            response = EXPIRED_POLICY_RESPONSE
+-            return response
+-        product_id = poliza["responseData"]["productId"]
+-        if product_id is None:
+-            return CANNOT_FIND_PLAN_RESPONSE
+-
+-        grouping_valid_home_planes = get_typologys("home_plans")["data"][0]["typologies"]
+-
+-        for grouping_special_account in grouping_valid_home_planes:
+-            if str(product_id) == str(grouping_special_account.get("description")):
+-                # Verify that there is no other assistance case in progress.
+-                # Movido aquí (2026-09-01) para que la validación falle en este
+-                # endpoint y no hasta create_home_assistance_case, después de que
+-                # el usuario ya completó todo el flujo del bot de WA.
+-                poliza["responseData"]["Poliza"] = poliza["responseData"]["policyNumber"]
+-                member_id, sale = obtain_member_id(poliza["responseData"], service_id=service_id)
+-                if not member_id or not sale:
+-                    return CANNOT_FIND_PLAN_RESPONSE
+-                assistance_plan_id = get_assistance_plan_id(sale[0].id, member_id)[0]
+-                assistance_sale_id = get_assistance_sale_id(assistance_plan_id, member_id)
+-                assistanceplans_info = get_assistanceplans_amount_by_service(
+-                    service_id, None, 0, assistance_plan_id, assistance_sale_id, member_id
+-                )
+-                if assistanceplans_info == {}:
+-                    # El plan de hogar no tiene configurado este servicio en AssistancePlanService;
+-                    # no podemos contar folios abiertos pero la póliza sí fue validada — se permite continuar.
+-                    logging.warning(
+-                        f"[HOME_POLICY] get_assistanceplans_amount_by_service returned {{}} "
+-                        f"for service_id={service_id}, plan_id={assistance_plan_id}, sale_id={assistance_sale_id}. "
+-                        "Open-case check skipped."
+-                    )
+-                elif assistanceplans_info["in_use"] > 0:
+-                    return OPEN_CASE_RESPONSE
+-
+-                return {
+-                    "code": 200,
+-                    "data": {
+-                        "remaining_assistances": 998
+-                    }
+-                }
+-
+-        return CANNOT_FIND_PLAN_RESPONSE
++        internal_service_id = resolve_internal_service_id("HOME", service_id, config.IS_PROD_ENV)
++        return review_home_coverage(poliza, internal_service_id)
+ 
+     review_of_chubb_policy, data = review_remaing_assitances(
+         data, g.current_user.id)
+@@ -415,6 +359,25 @@ def create_home_assistance_case_from_wa():
+         user=provider_name, request_data=str(data), response_data=message_received, description=request_received)
+     data["created_by_user_id"] = g.current_user.id
+     provider_name = g.current_user.name
++    try:
++        check = home_service.prepare_creation(data, datetime.now(config.K2_TIMEZONE))
++    except HomeRequestError as error:
++        response = {"code": 400, "errors": str(error), "data": {"assistanceCase": None}}
++        return log_and_respond(response, db_log_registry, provider_name, data_de_la_poliza)
++
++    if rejection := check.rejection:
++        message = (
++            "La fecha solicitada no está disponible."
++            if rejection.reason == HomeReason.SCHEDULE_NOT_ALLOWED
++            else "La solicitud requiere atención personalizada."
++        )
++        response = {
++            "code": 400,
++            "errors": message,
++            "data": {"assistanceCase": None, **rejection.to_dict()},
++        }
++        return log_and_respond(response, db_log_registry, provider_name, data_de_la_poliza)
++    data.update(check.updates)
+     internal_service_id = resolve_internal_service_id(
+         "HOME", data["Servicio"], config.IS_PROD_ENV
+     )
+diff --git a/apiserver/ix/whatsApp/schemas/schemas.py b/apiserver/ix/whatsApp/schemas/schemas.py
+index bdd5e086..2b72d05c 100644
+--- a/apiserver/ix/whatsApp/schemas/schemas.py
++++ b/apiserver/ix/whatsApp/schemas/schemas.py
+@@ -251,6 +251,13 @@ schema_cancel_home_assistance_case = {
+ }
+ 
+ schema_create_home_assistance_case =  {
++    'cuestionario': {
++        'type': 'dict',
++        'nullable': True,
++        'keysrules': {'type': 'string'},
++        'valuesrules': {'type': 'string'},
++    },
++    'descripcion': {'type': 'string', 'nullable': True},
+     'meli_folio': {
+         'type': 'string',
+         'required': False,
+diff --git a/apiserver/ix/whatsApp/utils/non_auto_utils.py b/apiserver/ix/whatsApp/utils/non_auto_utils.py
+index 813ed0e8..f13ed681 100644
+--- a/apiserver/ix/whatsApp/utils/non_auto_utils.py
++++ b/apiserver/ix/whatsApp/utils/non_auto_utils.py
+@@ -2,22 +2,37 @@ import logging
+ from datetime import datetime, timedelta
+ from flask import g
+ 
++from ix.enums.questionnaire import QuestionnaireSource
++from ix.models.assistance_questionnaire_response import AssistanceQuestionnaireResponse
+ from ix.models.service_id_map import ServiceIdMap
+ from ix import models as m
+ from ix.apps.non_auto.definitions import TELASIST_STATUS_UI_MAP
++from ix.apps.non_auto.home.definitions import get_definition_by_internal_id
+ from ix.models.assistancecase import AssistanceCase
+ from ix.models.assistanceplan import AssistancePlan
+ from ix.models.member import Member
+ from ix.models.non_auto_assistance_case import NonAutoAssistanceCase
+ from ix.svc.assistanceticket import get_number_with_code
+ from ix.svc.telasist.constants import TELASIST_STATUS_MAPPING
+-from ix.tools.definitions.whats_app import PLUMBER_SUPPLIER_ASSIGNMENT_IMMEDIATE, PLUMBER_SUPPLIER_ASSIGNMENT_SCHEDULED, SUPPLIER_ASSIGNMENT
+ from ix.tools.services.chubb_home_policy import ChubbHomePolicy
+ from ix.tools.services.whats_app import WhatsApp
+ from ix.whatsApp.utils.functions import get_outbound_template_config, use_blip_whatsapp
+ from ix.whatsApp.utils.wa_nps import get_guschat_instance, get_nps_clean_name
+ 
+ 
++def _build_questionnaire_response(
++    case_id: int, service_id: int, questionnaire: dict
++) -> AssistanceQuestionnaireResponse:
++    return AssistanceQuestionnaireResponse(
++        assistance_case_id=case_id,
++        form_id=questionnaire["form_id"],
++        service_id=service_id,
++        source=QuestionnaireSource.WHATSAPP.value,
++        answers=questionnaire["answers"],
++        created_by=g.current_user.id,
++    )
++
++
+ def create_non_auto_assistance_case(
+     assistance_case,
+     ticket: dict | None,
+@@ -27,6 +42,7 @@ def create_non_auto_assistance_case(
+     creado_por_telasist: bool = False,
+     meli_folio: str | None = None,
+     meli_policy_number: str | None = None,
++    questionnaire: dict | None = None,
+ ) -> int:
+     try:
+         service_type = None
+@@ -57,10 +73,14 @@ def create_non_auto_assistance_case(
+             creado_por_telasist=creado_por_telasist,
+             programmed=1 if ticket and ticket.get("programado") == "SI" else 0,
+             meli_folio=meli_folio,
+-            meli_policy_number=meli_policy_number
++            meli_policy_number=meli_policy_number,
+         )
+ 
+         g.s().add(non_auto)
++        if questionnaire is not None:
++            g.s().add(
++                _build_questionnaire_response(assistance_case.id, ticket["service_id"], questionnaire)
++            )
+         g.s().commit()
+ 
+         logging.info(
+@@ -128,6 +148,20 @@ def update_non_auto_by_case_id(case_id: int, updates: dict) -> int | None:
+ 
+ def send_non_auto_status_update(case_id: int, new_status: str, non_auto_case) -> str | None:
+     """Envía actualización de estatus de NonAuto al cliente."""
++    if new_status not in TELASIST_STATUS_UI_MAP.values():
++        return None
++
++    definition = get_definition_by_internal_id(non_auto_case.service_type)
++    if definition is None:
++        logging.warning("Sin definición de hogar para el caso %s", case_id)
++        return None
++
++    template = definition.template_scheduled if non_auto_case.programmed else definition.template_immediate
++    tpl_cfg = get_outbound_template_config(template)
++    if tpl_cfg is None:
++        logging.warning("Sin plantilla activa de asignación para el caso %s", case_id)
++        return None
++
+     case = (
+         g.s()
+         .query(AssistanceCase)
+@@ -138,9 +172,6 @@ def send_non_auto_status_update(case_id: int, new_status: str, non_auto_case) ->
+         country_code=case.country_id,
+         provider_number=case.phone
+     )
+-    if new_status not in TELASIST_STATUS_UI_MAP.values():
+-        return None
+-    template = None
+     member = g.s().query(Member).filter(Member.id == case.member_id).first()
+     member_name = member.name if member and member.name else "Cliente"
+     member_name = get_nps_clean_name(member_name)
+@@ -150,12 +181,6 @@ def send_non_auto_status_update(case_id: int, new_status: str, non_auto_case) ->
+         else None
+     )
+ 
+-    if non_auto_case.programmed:
+-        template = PLUMBER_SUPPLIER_ASSIGNMENT_SCHEDULED
+-    else:
+-        template = PLUMBER_SUPPLIER_ASSIGNMENT_IMMEDIATE
+-
+-    tpl_cfg = get_outbound_template_config(template)
+     blip_template = tpl_cfg.blip_template
+     params = {
+         "nombreCliente": member_name,
+diff --git a/apiserver/ix/whatsApp/utils/utils.py b/apiserver/ix/whatsApp/utils/utils.py
+index 2d455634..66e91edf 100644
+--- a/apiserver/ix/whatsApp/utils/utils.py
++++ b/apiserver/ix/whatsApp/utils/utils.py
+@@ -1013,6 +1013,64 @@ def validate_home_policy(data, user_id):
+         return None
+ 
+ 
++def review_home_coverage(poliza: dict | None, service_id: int) -> dict:
++    if poliza is None or poliza.get("isSuccess") != True:
++        response = CANNOT_VALIDATE_POLICY_RESPONSE
++        return response
++    try:
++        if poliza["Code"] != 200:
++            response = OUT_OF_ASSISTANCES_RESPONSE
++            return response
++    except KeyError:
++        pass
++
++    if poliza["messages"][0]["messageCode"] != 200:
++        response = CANNOT_VALIDATE_POLICY_RESPONSE
++        return response
++
++    # Validamos el status vigente y, salvo sponsors exentos (ver is_home_policy_active), la fecha de vigencia:
++    if not is_home_policy_active(poliza["responseData"]):
++        response = EXPIRED_POLICY_RESPONSE
++        return response
++    product_id = poliza["responseData"]["productId"]
++    if product_id is None:
++        return CANNOT_FIND_PLAN_RESPONSE
++
++    grouping_valid_home_planes = get_typologys("home_plans")["data"][0]["typologies"]
++
++    for grouping_special_account in grouping_valid_home_planes:
++        if str(product_id) == str(grouping_special_account.get("description")):
++            # Verify that there is no other assistance case in progress.
++            poliza["responseData"]["Poliza"] = poliza["responseData"]["policyNumber"]
++            member_id, sale = obtain_member_id(poliza["responseData"], service_id=service_id)
++            if not member_id or not sale:
++                return CANNOT_FIND_PLAN_RESPONSE
++            assistance_plan_id = get_assistance_plan_id(sale[0].id, member_id)[0]
++            assistance_sale_id = get_assistance_sale_id(assistance_plan_id, member_id)
++            assistanceplans_info = get_assistanceplans_amount_by_service(
++                service_id, None, 0, assistance_plan_id, assistance_sale_id, member_id
++            )
++            if assistanceplans_info == {}:
++                # El plan de hogar no tiene configurado este servicio en AssistancePlanService;
++                # no podemos contar folios abiertos pero la póliza sí fue validada — se permite continuar.
++                logging.warning(
++                    f"[HOME_POLICY] get_assistanceplans_amount_by_service returned {{}} "
++                    f"for service_id={service_id}, plan_id={assistance_plan_id}, sale_id={assistance_sale_id}. "
++                    "Open-case check skipped."
++                )
++            elif assistanceplans_info["in_use"] > 0:
++                return OPEN_CASE_RESPONSE
++
++            return {
++                "code": 200,
++                "data": {
++                    "remaining_assistances": 998
++                }
++            }
++
++    return CANNOT_FIND_PLAN_RESPONSE
++
++
+ def review_home_policy(data, user):
+     """Review the policy in CHUBB API
+ 
+@@ -2367,6 +2425,12 @@ def create_home_assistance_case(data: dict):
+ 
+     data["ticket"]["responsable_domicilio"] = data.get("responsable_domicilio")
+ 
++    descripcion = (data.get("descripcion") or "").strip()
++    if descripcion and not is_meli_process:
++        data["ticket"]["descripcion"] = descripcion
++        if not data.get("comment") and not data.get("member_comment"):
++            data["member_comment"] = descripcion
++
+     if data.get("comment") and not data.get("member_comment"):
+         data["member_comment"] = data["comment"]
+         logging.warning(f"Comment mapeado a member_comment: {data['member_comment']}")
+@@ -2389,7 +2453,8 @@ def create_home_assistance_case(data: dict):
+                 folio=data.get("folio", None),
+                 creado_por_telasist=True if data.get("from_telasist") else False,
+                 meli_folio=data.get("meli_folio", None),
+-                meli_policy_number=data.get("policyNumber", None)
++                meli_policy_number=data.get("policyNumber", None),
++                questionnaire=data.get("questionnaire"),
+             )
+             logging.info(
+                 f"Registro non_auto_assistance_case creado con ID: {non_auto_id}"
+diff --git a/apiserver/sql/assistance_questionnaire_response.sql b/apiserver/sql/assistance_questionnaire_response.sql
+new file mode 100644
+index 00000000..933bac02
+--- /dev/null
++++ b/apiserver/sql/assistance_questionnaire_response.sql
+@@ -0,0 +1,21 @@
++CREATE TABLE assistance_questionnaire_response (
++    id INT NOT NULL AUTO_INCREMENT,
++    assistance_case_id INT NOT NULL,
++    form_id INT NOT NULL,
++    service_id INT NOT NULL,
++    source VARCHAR(20) NOT NULL,
++    answers JSON NOT NULL,
++    created_by INT NOT NULL,
++    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    PRIMARY KEY (id),
++    UNIQUE KEY uq_aqr_case_form (assistance_case_id, form_id),
++    KEY ix_aqr_form (form_id),
++    KEY ix_aqr_service (service_id),
++    KEY ix_aqr_created_by (created_by),
++    CONSTRAINT fk_aqr_case FOREIGN KEY (assistance_case_id) REFERENCES assistance_case (id),
++    CONSTRAINT fk_aqr_form FOREIGN KEY (form_id) REFERENCES dynamic_forms (id),
++    CONSTRAINT fk_aqr_service FOREIGN KEY (service_id) REFERENCES assistance_service (id),
++    CONSTRAINT fk_aqr_user FOREIGN KEY (created_by) REFERENCES user_ (id)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
++
++-- Rollback: DROP TABLE assistance_questionnaire_response;
